@@ -150,6 +150,10 @@ export interface ContinuationMetric {
 	full_only: number;
 	compacted_only: number;
 	neither: number;
+	/** Probes where at least one arm produced an answer. Below `probes` means missing data. */
+	answered_probes: number;
+	/** Provider-level failures seen while retrying, with the hop that failed. */
+	attempt_failures: string[];
 	answers: ContinuationAnswer[];
 	note: string;
 }

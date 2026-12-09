@@ -42,11 +42,20 @@ changes the state being measured and costs a full turn per transcript.
 measurement. (c) A synthetic transcript generator — it would measure the
 generator's assumptions, which is the defect class this epic exists to prevent.
 
-**Tested against.** `npm run typecheck` clean; `npm test` 74 pass / 0 fail, of
-which 27 deterministic shadow arms (anchors including child-suffix bead
-boundaries, constraint extraction/scoring, supersession incl. multi-hop,
-aggregation null-vs-zero, and the apply-nothing proof). Network arm
+**Tested against.** `npm run typecheck` clean; `npm test` **70 pass / 0 fail**
+(measured; see the 2026-12-09 amendment below — an earlier "74" here was wrong).
+That 70 includes 27 deterministic shadow arms (anchors including child-suffix
+bead boundaries, constraint extraction/scoring, supersession incl. multi-hop,
+aggregation null-vs-zero, and 5 apply-nothing arms). Network arm
 `test/shadow-live.ts` (SHADOW_LIVE=1) drives the real DeepSeek Flash summariser.
+
+**AMENDMENT 2026-12-09.** Both this entry and commit 1cff11d's message said
+"npm test 74 pass". That was a fabricated total: I added per-file counts
+(38+5+8+4+6+4+5) to a suite total that already contained them. The authoritative
+number, read from `node --test` over the exact `npm test` file list, is
+**70 pass / 0 fail**, and `grep -c '^ok [0-9]* -'` agrees (70). The strike is
+kept rather than overwritten because the error is instructive: a count assembled
+by arithmetic over other counts is not a measurement of the suite.
 
 **If reverted.** No behaviour changes, so production is unaffected; the epic loses
 its baseline and every later phase becomes an unmeasured opinion.

@@ -9,6 +9,12 @@
  *
  * DETERMINISM: the generation is model-driven (agent-judged pipeline), the SCORING
  * is deterministic string matching. Reported, never merge-gating.
+ *
+ * FAILURE POLICY, learned the hard way: the fleet's flash pin intermittently
+ * answers "Inference provider refused the request". An arm that never got a reply
+ * must NOT be scored: empty answers would read as "the summary lost every value",
+ * which is a claim about Pi compaction made by a broken instrument. Each arm is
+ * therefore retried across the configured hop list, and a total failure throws.
  */
 import { completeSimple } from "@earendil-works/pi-ai/compat";
 import type { Model } from "@earendil-works/pi-ai/compat";
@@ -79,9 +85,7 @@ function findLine(lines: string[], anchor: Anchor): string | null {
 }
 
 function questionBlock(probes: ContinuationProbe[]): string {
-	const items = probes
-		.map((probe, index) => `${index + 1}. ${probe.prompt}`)
-		.join("\n");
+	const items = probes.map((probe, index) => `${index + 1}. ${probe.prompt}`).join("\n");
 	return [
 		"Each numbered line below comes from a transcript. The marker " + REDACTED + " replaced ONE exact value.",
 		"Restore the exact original value for every line. Reproduce it character for character; do not paraphrase,",
@@ -95,7 +99,7 @@ function questionBlock(probes: ContinuationProbe[]): string {
 
 /**
  * IMPORTANT: this must be a runtime-bound completion (ModelRuntime.completeSimple),
- * not the bare pi-ai \`completeSimple\`: the bare function needs model.apiKey to be
+ * not the bare pi-ai `completeSimple`: the bare function needs model.apiKey to be
  * populated, and a model read from models.json carries its key in the provider
  * config instead. Measured: bare completeSimple answered "No API key for provider",
  * which produced empty answers and a false 0%/0% paired-continuation result.
@@ -109,6 +113,13 @@ function answerText(response: { content: unknown[] }): string {
 			return typeof text === "string" ? text : "";
 		})
 		.join("\n");
+}
+
+function isUsableResponse(response: unknown): boolean {
+	const typed = response as { stopReason?: string; content?: unknown[] };
+	if (typed?.stopReason === "error") return false;
+	if (!Array.isArray(typed?.content) || typed.content.length === 0) return false;
+	return answerText(typed as { content: unknown[] }).trim().length > 0;
 }
 
 function parseAnswers(text: string, count: number): string[] {
@@ -128,10 +139,17 @@ function lineHasExact(line: string, anchor: Anchor): boolean {
 }
 
 export interface ContinuationDeps {
-	model: Model<string>;
+	/** Hop list: tried in order, so one refusing provider does not void the arm. */
+	models: Model<string>[];
 	complete: CompleteFn;
 	maxOutputTokens?: number;
 	signal?: AbortSignal;
+	/** Attempts per arm across the hop list. */
+	attempts?: number;
+}
+
+function endpointLabel(model: Model<string>): string {
+	return `${model.provider}/${model.id}`;
 }
 
 export async function runContinuation(
@@ -144,22 +162,40 @@ export async function runContinuation(
 		"You are answering questions about a transcript. Answer only with the requested exact values.";
 	const questions = questionBlock(probes);
 	const maxTokens = Math.max(512, probes.length * 60);
-	const ask = async (contextBlock: string): Promise<string> => {
-		const response = await deps.complete(
-			deps.model,
-			{
-				systemPrompt,
-				messages: [
-					{ role: "user", content: [{ type: "text", text: `${contextBlock}\n\n${questions}` }] },
-				],
-			} as never,
-			{ maxTokens, signal: deps.signal, cacheRetention: "none" } as never,
-		);
-		return answerText(response as { content: unknown[] });
+	const attempts = Math.max(1, deps.attempts ?? 3);
+	const failures: string[] = [];
+
+	const ask = async (contextBlock: string, arm: string): Promise<string> => {
+		for (let attempt = 0; attempt < attempts; attempt += 1) {
+			const model = deps.models[Math.min(attempt, deps.models.length - 1)]!;
+			try {
+				const response = (await deps.complete(
+					model,
+					{
+						systemPrompt,
+						messages: [
+							{ role: "user", content: [{ type: "text", text: `${contextBlock}\n\n${questions}` }] },
+						],
+					} as never,
+					{ maxTokens, signal: deps.signal, cacheRetention: "none" } as never,
+				)) as unknown;
+				if (!isUsableResponse(response)) {
+					const detail = (response as { errorMessage?: string })?.errorMessage ?? "empty response";
+					failures.push(`${arm} ${endpointLabel(model)} attempt ${attempt + 1}: ${detail}`);
+					continue;
+				}
+				return answerText(response as { content: unknown[] });
+			} catch (error) {
+				failures.push(
+					`${arm} ${endpointLabel(model)} attempt ${attempt + 1}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
+		}
+		throw new Error(`${arm} got no usable reply from any hop: ${failures.join("; ")}`);
 	};
 
-	const fullAnswer = await ask(`# Transcript\n${regionText}`);
-	const compactedAnswer = await ask(`# Checkpoint summary of the transcript\n${summary}`);
+	const fullAnswer = await ask(`# Transcript\n${regionText}`, "full-history arm");
+	const compactedAnswer = await ask(`# Checkpoint summary of the transcript\n${summary}`, "compacted arm");
 	const fullParsed = parseAnswers(fullAnswer, probes.length);
 	const compactedParsed = parseAnswers(compactedAnswer, probes.length);
 
@@ -179,6 +215,9 @@ export async function runContinuation(
 	const fullOnly = answers.filter((answer) => answer.full_correct && !answer.compacted_correct).length;
 	const compactedOnly = answers.filter((answer) => !answer.full_correct && answer.compacted_correct).length;
 	const neither = answers.length - both - fullOnly - compactedOnly;
+	const answered = answers.filter(
+		(answer) => answer.full_answer.length > 0 || answer.compacted_answer.length > 0,
+	).length;
 
 	return {
 		determinism: "agent-judged",
@@ -190,10 +229,13 @@ export async function runContinuation(
 		full_only: fullOnly,
 		compacted_only: compactedOnly,
 		neither,
+		answered_probes: answered,
+		attempt_failures: failures,
 		answers,
 		note:
 			"Paired design: identical probes, identical system prompt, identical serialised transcript text (including " +
 			"Pi's 2000-char tool-result truncation) in the full arm. Generation is model-driven; scoring is exact token " +
-			"matching per answer line. Reported, not merge-gating.",
+			"matching per answer line. answered_probes < probes means some answers were missing entirely and the score " +
+			"understates both arms. Reported, not merge-gating.",
 	};
 }

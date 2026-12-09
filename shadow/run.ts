@@ -301,6 +301,8 @@ function mergeContinuation(metrics: ContinuationMetric[]): ContinuationMetric | 
 		full_only: fullOnly,
 		compacted_only: compactedOnly,
 		neither,
+		answered_probes: metrics.reduce((sum, metric) => sum + metric.answered_probes, 0),
+		attempt_failures: metrics.flatMap((metric) => metric.attempt_failures),
 		answers: metrics.flatMap((metric) => metric.answers),
 		note: "Pooled across transcripts; one batched request per arm per transcript.",
 	};
@@ -549,14 +551,22 @@ async function main(): Promise<void> {
 				usage: usageSample(outcome.result?.usage),
 				prices,
 			});
-			if (args.continuation > 0 && regionText.length <= args.continuationMaxChars && model && runtime) {
-				const probes = buildProbes(regionText, anchors, { maxProbes: args.continuation });
+			if (args.continuation > 0 && model && runtime) {
+				if (regionText.length > args.continuationMaxChars) {
+					continuationFailure = `region ${regionText.length} chars exceeds --continuation-max-chars ${args.continuationMaxChars} (cost bound)`;
+				}
+				const probes =
+					continuationFailure === null ? buildProbes(regionText, anchors, { maxProbes: args.continuation }) : [];
 				if (probes.length > 0) {
 					// A provider failure in one arm must not destroy the whole baseline: the
 					// measurement is reported as NOT MEASURED with the provider's own message.
 					try {
 						continuation = await runContinuation(
-							{ model, complete: runtime.completeSimple.bind(runtime) as never },
+							{
+								models: hops.map((hop) => hop.modelRef),
+								complete: runtime.completeSimple.bind(runtime) as never,
+								attempts: Math.max(2, args.attempts),
+							},
 							regionText,
 							summary,
 							probes,
