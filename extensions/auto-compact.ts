@@ -1,4 +1,5 @@
 import {
+	appendFileSync,
 	mkdirSync,
 	readFileSync,
 	renameSync,
@@ -23,6 +24,26 @@ import {
 	normaliseExactnessConfig,
 	type ExactnessConfig,
 } from "../exactness/render.ts";
+import {
+	allowMaskOnly,
+	applyPlanToMessages,
+	capAtIngestion,
+	DEFAULT_MASKING_CONFIG,
+	detectPerTurnFiring,
+	evaluateMaskGate,
+	type MaskApplication,
+	type MaskingConfig,
+	maskDrafts,
+	maskDraftsAfter,
+	type MaskPlan,
+	planMasking,
+	resolveSpillDir,
+	type MaskApplication as MaskLedgerEntry,
+	writeCapSpill,
+	STUB_MARKER,
+	validatePairing,
+	writeSpillFiles,
+} from "./masking.ts";
 
 const DEFAULT_THRESHOLD = 78;
 /**
@@ -37,6 +58,8 @@ const MIN_THRESHOLD = 30;
 const MAX_THRESHOLD = 99;
 const STATUS_KEY = "pi-auto-compact";
 const CONFIG_FILE = join(getAgentDir(), "pi-auto-compact.json");
+/** Append-only record of every mask batch, so a per-turn wiring bug is visible after the fact. */
+const MASK_LEDGER_FILE = join(getAgentDir(), "pi-auto-compact-mask-ledger.jsonl");
 /** Pi's own settings file. Alignment writes one compaction budget per model into it. */
 const SETTINGS_FILE = join(getAgentDir(), "settings.json");
 /** Compaction errors meaning "the context is already as small as it can get" — safe to send the prompt anyway. */
@@ -53,6 +76,8 @@ interface PluginConfig {
 	alignedReserveTokens: Record<string, number>;
 	/** Deterministic exactness layer appended to every checkpoint this extension writes. */
 	exactness: ExactnessConfig;
+	/** Batched tool-result masking before summarising (see extensions/masking.ts). */
+	masking: MaskingConfig;
 }
 
 function defaultConfig(): PluginConfig {
@@ -62,6 +87,44 @@ function defaultConfig(): PluginConfig {
 		alignPiThreshold: false,
 		alignedReserveTokens: {},
 		exactness: { ...DEFAULT_EXACTNESS_CONFIG },
+		masking: { ...DEFAULT_MASKING_CONFIG },
+	};
+}
+
+/**
+ * Parse the masking block, keeping every value that is out of range at the default.
+ * The gate numbers are CONFIG by design: clear_at_least, the regrowth runway and the
+ * realised cache discount are properties of a route and a workload, not of this code,
+ * and hard-coding them per model is exactly the mistake the phase brief forbids.
+ */
+function parseMaskingConfig(raw: unknown, fallback: MaskingConfig): MaskingConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	const nonNegative = (value: unknown, base: number): number =>
+		typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : base;
+	const flag = (value: unknown, base: boolean): boolean => (typeof value === "boolean" ? value : base);
+	const protectedTools = Array.isArray(source.protectedTools)
+		? source.protectedTools.filter((item): item is string => typeof item === "string")
+		: fallback.protectedTools;
+	const discount = source.realisedCacheDiscount;
+	return {
+		enabled: flag(source.enabled, fallback.enabled),
+		clearAtLeastTokens: nonNegative(source.clearAtLeastTokens, fallback.clearAtLeastTokens),
+		runwayTokens: nonNegative(source.runwayTokens, fallback.runwayTokens),
+		protectRecentTokens: nonNegative(source.protectRecentTokens, fallback.protectRecentTokens),
+		protectedTools,
+		keepNewestImages: nonNegative(source.keepNewestImages, fallback.keepNewestImages),
+		minMaskTokens: nonNegative(source.minMaskTokens, fallback.minMaskTokens),
+		dedupIdentical: flag(source.dedupIdentical, fallback.dedupIdentical),
+		supersedeReads: flag(source.supersedeReads, fallback.supersedeReads),
+		maskSummariserInput: flag(source.maskSummariserInput, fallback.maskSummariserInput),
+		ingestCapBytes: nonNegative(source.ingestCapBytes, fallback.ingestCapBytes),
+		spillDir: typeof source.spillDir === "string" && source.spillDir.length > 0 ? source.spillDir : fallback.spillDir,
+		realisedCacheDiscount:
+			typeof discount === "number" && Number.isFinite(discount) && discount >= 0 && discount < 1
+				? discount
+				: fallback.realisedCacheDiscount,
+		maxBreakEvenTurns: nonNegative(source.maxBreakEvenTurns, fallback.maxBreakEvenTurns),
+		minTurnsBetweenBatches: nonNegative(source.minTurnsBetweenBatches, fallback.minTurnsBetweenBatches),
 	};
 }
 
@@ -114,6 +177,7 @@ function parseConfig(raw: unknown, fallback: PluginConfig): PluginConfig {
 				? { ...alignedReserveTokens }
 				: fallback.alignedReserveTokens,
 		exactness: normaliseExactnessConfig(source.exactness),
+		masking: parseMaskingConfig((source as { masking?: unknown }).masking, fallback.masking),
 	};
 }
 
@@ -593,6 +657,12 @@ export default function (pi: ExtensionAPI) {
 	let sessionGeneration = 0;
 	/** Shared in-flight preflight compaction; resolves to the failure (or null) once the compaction attempt settles. */
 	let inFlight: Promise<Error | null> | null = null;
+	/**
+	 * The last batch that moved the prompt prefix in this session, for the spacing guard.
+	 * In-memory on purpose: it answers "how recently did THIS session move its prefix", and
+	 * a value inherited from a previous session would refuse a batch for no reason.
+	 */
+	let lastPrefixMove: { turnIndex?: number; boundary: MaskApplication["boundary"]; withCompaction: boolean } | undefined;
 
 	/** setStatus that skips no-op writes; tool calls repeat the same pressure line many times per run. */
 	const setStatusOnce = (
@@ -608,6 +678,176 @@ export default function (pi: ExtensionAPI) {
 
 	const modelKey = (model: ExtensionContext["model"]): string | undefined =>
 		model ? `${model.provider}/${model.id}` : undefined;
+
+	// -----------------------------------------------------------------------
+	// Phase 2: batched tool-result masking
+	//
+	// Every entry point below is a BOUNDARY the caller reached for another reason
+	// (over the compaction trigger, or the run settling), never a per-turn hook.
+	// The ledger records what actually happened so `detectPerTurnFiring` can prove
+	// the batching held rather than assert it.
+	// -----------------------------------------------------------------------
+
+	interface MaskCandidate {
+		plan: MaskPlan;
+		spillDir: string;
+		turnIndex: number | undefined;
+	}
+
+	/** Read the mask ledger back. Missing file = no batches; a torn last line is skipped. */
+	const readMaskLedger = (): MaskApplication[] => {
+		let raw: string;
+		try {
+			raw = readFileSync(MASK_LEDGER_FILE, "utf8");
+		} catch {
+			return [];
+		}
+		const out: MaskApplication[] = [];
+		for (const line of raw.split("\n")) {
+			if (line.trim().length === 0) continue;
+			try {
+				const parsed = JSON.parse(line) as MaskApplication;
+				if (typeof parsed?.at === "number" && typeof parsed?.boundary === "string") out.push(parsed);
+			} catch {
+				// A partially written line is not evidence; skip it.
+			}
+		}
+		return out;
+	};
+
+	const sessionIdOf = (ctx: ExtensionContext): string | undefined => {
+		try {
+			return ctx.sessionManager?.getSessionId?.() ?? undefined;
+		} catch {
+			return undefined;
+		}
+	};
+
+	const recordMaskApplication = (ctx: ExtensionContext, application: Omit<MaskApplication, "session">): void => {
+		try {
+			mkdirSync(dirname(MASK_LEDGER_FILE), { recursive: true });
+			appendFileSync(
+				MASK_LEDGER_FILE,
+				`${JSON.stringify({ ...application, session: sessionIdOf(ctx) })}\n`,
+				"utf8",
+			);
+		} catch {
+			// The ledger is evidence, never a reason to break a turn.
+		}
+	};
+
+	/**
+	 * Plan a masking batch over a projection. Returns undefined when masking is off,
+	 * the plan is empty, or the planner throws - a curator fault must never break a
+	 * turn, so every exit here is a decline rather than an error.
+	 */
+	const planMaskCandidate = (
+		entries: readonly ProjectedSessionEntry[],
+		isEditableTarget: ((id: string) => boolean) | undefined,
+		turnIndex: number | undefined,
+	): MaskCandidate | undefined => {
+		const masking = config.masking;
+		if (!masking.enabled) return undefined;
+		const spillDir = resolveSpillDir(getAgentDir(), masking.spillDir);
+		try {
+			const plan = planMasking(entries, { spillDir, config: masking, isEditableTarget });
+			if (plan.edits.length === 0) return undefined;
+			return { plan, spillDir, turnIndex };
+		} catch {
+			return undefined;
+		}
+	};
+
+	/**
+	 * Apply a candidate as the WHOLE action (no summary follows). Clears the
+	 * minimum-yield gate in both its forms, and records the batch in the ledger so the
+	 * per-turn detector can see it.
+	 */
+	const applyMaskOnly = (
+		ctx: ExtensionContext,
+		candidate: MaskCandidate,
+		entries: readonly ProjectedSessionEntry[],
+		triggerTokens: number,
+		currentTokens: number,
+		boundary: MaskApplication["boundary"],
+	): MaskPlan | undefined => {
+		const masking = config.masking;
+		const gate = evaluateMaskGate(
+			candidate.plan,
+			{ currentTokens, triggerTokens, summarising: false },
+			masking,
+		);
+		if (!gate.apply) return undefined;
+		// Spacing guard: PREVENTION for the per-turn shape, applied before any write so a
+		// refused batch costs nothing. This is what stops a heavy lane whose single tool
+		// output exceeds the protection window from masking on every turn.
+		const spacing = allowMaskOnly(lastPrefixMove, candidate.turnIndex, masking);
+		if (!spacing.allow) return undefined;
+		try {
+			writeSpillFiles(candidate.plan, entries, candidate.spillDir);
+		} catch {
+			return undefined;
+		}
+		recordMaskApplication(ctx, {
+			at: Date.now(),
+			boundary,
+			turnIndex: candidate.turnIndex,
+			reclaimedTokens: candidate.plan.reclaimedTokens,
+			edits: candidate.plan.edits.length,
+			withCompaction: false,
+		});
+		lastPrefixMove = { turnIndex: candidate.turnIndex, boundary, withCompaction: false };
+		return candidate.plan;
+	};
+
+	/**
+	 * Apply a candidate ALONGSIDE a summary. Free of prefix cost - the summary moves
+	 * the prefix anyway - so the gate only enforces clear_at_least. Masks the text the
+	 * summariser reads (that call is uncached full-price input) and returns drafts only
+	 * for the entries the compaction KEEPS.
+	 */
+	const applyMaskWithSummary = (
+		ctx: ExtensionContext,
+		candidate: MaskCandidate,
+		entries: readonly ProjectedSessionEntry[],
+		preparation: CompactionPreparation,
+		triggerTokens: number,
+		currentTokens: number,
+	): { preparation: CompactionPreparation; drafts: ReturnType<typeof maskDrafts> } | undefined => {
+		const masking = config.masking;
+		const gate = evaluateMaskGate(
+			candidate.plan,
+			{ currentTokens, triggerTokens, summarising: true },
+			masking,
+		);
+		if (!gate.apply) return undefined;
+		try {
+			writeSpillFiles(candidate.plan, entries, candidate.spillDir);
+		} catch {
+			return undefined;
+		}
+		const drafts = maskDraftsAfter(candidate.plan, entries, preparation.firstKeptEntryId);
+		const summariserMessages = masking.maskSummariserInput
+			? applyPlanToMessages(preparation.messagesToSummarize as never, candidate.plan)
+			: preparation.messagesToSummarize;
+		// `edits` counts DRAFTS EMITTED, not plan edits: a mask whose target the compaction
+		// summarises away never reaches the model, so it is not a prefix move and must not
+		// be recorded as one. Only drafts that survive the cut are context edits.
+		recordMaskApplication(ctx, {
+			at: Date.now(),
+			boundary: "turn_end",
+			turnIndex: candidate.turnIndex,
+			reclaimedTokens: candidate.plan.reclaimedTokens,
+			edits: drafts.length,
+			summariserEdits: masking.maskSummariserInput ? candidate.plan.edits.length : 0,
+			withCompaction: true,
+		});
+		lastPrefixMove = { turnIndex: candidate.turnIndex, boundary: "turn_end", withCompaction: true };
+		return {
+			preparation: { ...preparation, messagesToSummarize: summariserMessages } as CompactionPreparation,
+			drafts,
+		};
+	};
 
 	const thresholdFor = (model: ExtensionContext["model"]): number => effectiveThreshold(config, model);
 
@@ -979,6 +1219,27 @@ export default function (pi: ExtensionAPI) {
 		const isPersistedEntry = ctx.sessionManager?.getEntry
 			? (id: string) => ctx.sessionManager.getEntry(id) !== undefined
 			: undefined;
+		const triggerTokens = usage.contextWindow * (threshold / 100);
+
+		// ---- Phase 2: mask first, summarise only if still over the trigger ----
+		// This is a BOUNDARY, not a per-turn hook: this block runs only when the context
+		// is ALREADY over the caller's compaction trigger and the run will continue. A
+		// mask batch that is the whole action must clear the minimum-yield gate
+		// (clear_at_least + runway + measured payback); a batch taken WITH a summary is
+		// free, because the summary moves the prefix anyway.
+		const candidate = planMaskCandidate(event.context.contextEntries, isPersistedEntry, event.turnIndex);
+		if (candidate) {
+			const masked = applyMaskOnly(ctx, candidate, event.context.contextEntries, triggerTokens, usage.tokens, "turn_end");
+			if (masked) {
+				setStatusOnce(
+					ctx,
+					`masked ${masked.edits.length} tool results · ~${masked.reclaimedTokens} tokens · context ${((usage.tokens - masked.reclaimedTokens) / usage.contextWindow * 100).toFixed(0)}%`,
+					"info",
+				);
+				return { entries: [...(event.entries ?? []), ...maskDrafts(masked)] };
+			}
+		}
+
 		const preparation = prepareBoundaryCompaction(
 			event.context.contextEntries,
 			{
@@ -998,6 +1259,15 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 
+		// The summary call itself is uncached, full-price input, so shrinking what it
+		// reads is a direct saving. The drafts covered here are for the entries the
+		// compaction KEEPS; masking one it summarises away would be a session write with
+		// no effect on the next request.
+		const withSummary = candidate
+			? applyMaskWithSummary(ctx, candidate, event.context.contextEntries, preparation, triggerTokens, usage.tokens)
+			: undefined;
+		const effectivePreparation = withSummary?.preparation ?? preparation;
+
 		const gen = sessionGeneration;
 		// Capture signal before awaiting: Pi's ctx.signal getter throws if the session reloads/disposes mid-flight.
 		const signal = ctx.signal;
@@ -1008,7 +1278,7 @@ export default function (pi: ExtensionAPI) {
 		);
 		try {
 			const result = await compact(
-				preparation,
+				effectivePreparation,
 				ctx.model,
 				undefined,
 				undefined,
@@ -1037,6 +1307,7 @@ export default function (pi: ExtensionAPI) {
 			return {
 				entries: [
 					...(event.entries ?? []),
+					...(withSummary?.drafts ?? []),
 					{
 						type: "compaction" as const,
 						summary: checkpoint.summary,
@@ -1105,6 +1376,76 @@ export default function (pi: ExtensionAPI) {
 		}
 	});
 
+	// Ingestion-time cap: truncate a large tool result ON THE WAY IN, before it has
+	// ever been part of a sent prefix. This is the only truncation that cannot bust a
+	// cache, because nothing has been cached yet. It is NOT masking - masking and this
+	// cap are deliberately separate mechanisms with separate failure modes.
+	pi.on("tool_result", (event, ctx) => {
+		if (event.parentToolCallId !== undefined) return; // nested call inside another tool
+		const masking = config.masking;
+		if (!masking.enabled || masking.ingestCapBytes <= 0) return;
+		try {
+			const spillDir = resolveSpillDir(getAgentDir(), masking.spillDir);
+			const capped = capAtIngestion(
+				{ toolName: event.toolName, toolCallId: event.toolCallId, content: event.content },
+				masking.ingestCapBytes,
+				spillDir,
+			);
+			if (!capped) return;
+			writeCapSpill(
+				capped,
+				event.content
+					.filter((block): block is { type: "text"; text: string } => block.type === "text")
+					.map((block) => block.text)
+					.join(""),
+			);
+			recordMaskApplication(ctx, {
+				at: Date.now(),
+				boundary: "ingest",
+				reclaimedTokens: Math.ceil((capped.originalBytes - capped.cappedBytes) / 4),
+				edits: 1,
+				withCompaction: false,
+			});
+			// Replacing content alone drops structuredContent, which is the intent here:
+			// the structured form is the same bytes the cap just removed from the model.
+			return { content: capped.content, structuredContent: undefined };
+		} catch {
+			return; // a cap fault must never break the tool result
+		}
+	});
+
+	// Idle boundary: the run has settled and nothing will continue automatically. If the
+	// context is over the trigger, mask in ONE batch so the next prompt starts smaller.
+	// No summary follows here, so this is the strict form of the gate: clear_at_least,
+	// regrowth runway, and measured payback all have to hold.
+	pi.on("agent_before_settle", (_event, ctx) => {
+		config = loadConfig(config);
+		const masking = config.masking;
+		if (!masking.enabled) return;
+		const usage = getValidUsage(ctx);
+		if (!usage) return;
+		const threshold = thresholdFor(ctx.model);
+		const triggerTokens = usage.contextWindow * (threshold / 100);
+		if (usage.tokens < triggerTokens) return;
+		const projection = ctx.sessionManager?.buildSessionProjection?.();
+		if (!projection) return;
+		const isEditableTarget = ctx.sessionManager?.getEntry
+			? (id: string) => ctx.sessionManager.getEntry(id) !== undefined
+			: undefined;
+		// No turn index at settle: this boundary belongs to no turn, and inventing one
+		// (-1) made every session look like a same-turn double fire in the ledger.
+		const candidate = planMaskCandidate(projection.entries, isEditableTarget, undefined);
+		if (!candidate) return;
+		const masked = applyMaskOnly(ctx, candidate, projection.entries, triggerTokens, usage.tokens, "agent_before_settle");
+		if (!masked) return;
+		setStatusOnce(
+			ctx,
+			`idle mask · ${masked.edits.length} results · ~${masked.reclaimedTokens} tokens reclaimed`,
+			"info",
+		);
+		return { entries: maskDrafts(masked) };
+	});
+
 	// Mid-run status: context grows with tool calls, and actual mid-run compaction
 	// happens after the current tool batch finishes (in turn_end) so sibling tool
 	// calls complete first and ctx.compact() never aborts an active turn.
@@ -1126,6 +1467,59 @@ export default function (pi: ExtensionAPI) {
 			`context ${percent.toFixed(0)}% · compacting after this tool batch`,
 			"warning",
 		);
+	});
+
+	// The status/diagnostic surface for masking: `/compact-mask` prints the effective
+	// config and the per-turn verdict from the ledger, so a lane can be told what it is
+	// running and whether the batching invariant held.
+	pi.registerCommand("compact-mask", {
+		description:
+			"Show masking config and the per-turn firing verdict (usage: /compact-mask | on|off | <key> <value> | reset)",
+		handler: async (args, ctx) => {
+			config = loadConfig(config);
+			const tokens = args.trim().split(/\s+/).filter((token) => token.length > 0);
+			const head = tokens[0]?.toLowerCase();
+			const masking = config.masking;
+			if (head === "on" || head === "off") {
+				config.masking = { ...masking, enabled: head === "on" };
+				writeConfig({ masking: config.masking });
+				config = loadConfig(config);
+				ctx.ui.notify(`Masking ${head === "on" ? "enabled" : "disabled"}`, "info");
+				return;
+			}
+			if (head === "reset") {
+				config.masking = { ...DEFAULT_MASKING_CONFIG };
+				writeConfig({ masking: config.masking });
+				config = loadConfig(config);
+				ctx.ui.notify("Masking config reset to defaults", "info");
+				return;
+			}
+			if (head && tokens.length >= 2) {
+				const raw = tokens.slice(1).join(" ");
+				const numeric = Number(raw.replace(/%$/, ""));
+				if (!Number.isFinite(numeric) || numeric < 0) {
+					ctx.ui.notify(`${tokens[0]} needs a non-negative number`, "warning");
+					return;
+				}
+				const patched = parseMaskingConfig({ ...masking, [tokens[0]!]: numeric }, masking);
+				config.masking = patched;
+				writeConfig({ masking: patched });
+				config = loadConfig(config);
+				ctx.ui.notify(`masking.${tokens[0]} = ${numeric}`, "info");
+				return;
+			}
+			const ledger = readMaskLedger();
+			const verdict = detectPerTurnFiring(ledger);
+			const lines = [
+				`masking ${masking.enabled ? "ON" : "off"} · clearAtLeast ${masking.clearAtLeastTokens} · runway ${masking.runwayTokens} · protectRecent ${masking.protectRecentTokens} · discount ${masking.realisedCacheDiscount} · maxPayback ${masking.maxBreakEvenTurns}`,
+				`spill ${resolveSpillDir(getAgentDir(), masking.spillDir)} · ingestCap ${masking.ingestCapBytes > 0 ? `${masking.ingestCapBytes} B` : "off"}`,
+				verdict.applications === 0
+					? "ledger: no mask batches recorded"
+					: `ledger: ${verdict.applications} batch(es) · per-turn ${verdict.perTurn ? "FAIL" : "clean"}`,
+				...verdict.violations.map((violation) => `  ! ${violation}`),
+			];
+			ctx.ui.notify(lines.join("\n"), verdict.perTurn ? "error" : "info");
+		},
 	});
 
 	// Preflight: when the agent is idle and the projected context (current usage plus
