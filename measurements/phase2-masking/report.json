@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "generated_utc": "2026-12-09T05:24:30.503Z",
+  "arm": "phase2-masking",
+  "population": {
+    "transcripts": 5,
+    "source": "shadow/runs/20261209T010259Z/report.json",
+    "note": "the SAME five recorded transcripts as the Phase 0 baseline; nothing generated, nothing applied"
+  },
+  "applies_nothing": {
+    "provider_calls": 0,
+    "summary_calls": 0,
+    "writes": 0,
+    "note": "planning only: spills are never written and no session file is opened for writing"
+  },
+  "prices": {
+    "source": "subrouterctl model pricing -o json, row deepseek-v4.1-flash-1017, fetched 2026-12-08T23:49:24+00:00",
+    "input": 0.011647,
+    "cached_input": 0.000233,
+    "output": 0.046588
+  },
+  "arm_1_mask_with_summary": {
+    "determinism": "deterministic",
+    "cache_hit_basis": "provider-reported: the baseline measured cacheRead 0 on the summarisation call (Pi requests cacheRetention=none), so this arm needs NO cache assumption - every removed input token is a full-price saving",
+    "summary_input_tokens_baseline": 637384,
+    "summary_input_tokens_masked": 594172,
+    "summary_input_tokens_saved": 43212,
+    "summary_input_saving_fraction": 0.06779586560064263,
+    "summary_output_tokens": 64738,
+    "baseline_summary_cost_usd": 0.010439625392,
+    "masked_summary_cost_usd": 0.009936335228,
+    "saving_usd": 0.0005032901639999993,
+    "saving_fraction": 0.04820959997143922,
+    "limits": [
+      "Pi's serialiser truncates every tool result to 2000 chars before summarising, so masking a huge result can save at most ~2000 chars of summariser input. That cap is why this saving is a few percent, not the tens of percent a raw token count would suggest.",
+      "Output tokens are held at the measured baseline value: a smaller input may produce a shorter summary, which would save more, but that is not measured here and is not claimed.",
+      "Nothing is applied: this is the cost of the summary call alone, priced from measured token counts.",
+      "THE SAVING IS A FLOOR, NOT A POINT. Saved tokens are computed with Pi's own chars/4 estimator (the same one Pi uses to decide compaction). The baseline MEASURED 637,384 summary input tokens against 506,402 chars/4 for the serialised region - a ratio of 1.259 - but that excess is part fixed prompt overhead (not removed by masking) and part tokeniser density (which WOULD scale the saving), and this instrument cannot separate the two. So $0.000503 is a lower bound; the true figure is between it and ~1.26x it."
+    ]
+  },
+  "arm_2_mask_only": {
+    "determinism": "deterministic arithmetic over measured token counts, but PRICE-DEPENDENT",
+    "cache_hit_basis": "payback depends on what a cache hit is worth, and the two available sources disagree ~10x. Both are reported; the measured one is from Phase 0's BILLING check, not from a price sheet.",
+    "measured": {
+      "discount": 0.088,
+      "bust_cost_usd": 0.0011324271879359997,
+      "per_turn_saving_usd": 0.000997613628816,
+      "break_even_turns": 1.1351360438810372,
+      "reclaimed_tokens": 93919,
+      "context_removed_vs_summary_tokens": 1328636
+    },
+    "sheet": {
+      "discount": 0.98,
+      "bust_cost_usd": 0.01261112095656,
+      "per_turn_saving_usd": 0.000021877491860000016,
+      "break_even_turns": 576.4427219199519,
+      "reclaimed_tokens": 93919,
+      "context_removed_vs_summary_tokens": 1328636
+    },
+    "note": "measured = Phase 0 billing found a cached token bills at 91.2% of the fresh price (8.8% discount). sheet = the price sheet's cache_ratio 0.02 implies a 98% discount. On the measured route a mask-only batch pays back far FASTER, because busting loses only 8.8% of each busted token while reclaiming saves 91.2% per turn."
+  },
+  "totals": {
+    "mask_edits": 117,
+    "mask_reclaimed_tokens": 93919,
+    "skipped": {
+      "below minMaskTokens": 786,
+      "protected tool": 36,
+      "recent tail": 48
+    }
+  },
+  "transcripts": [
+    {
+      "path": "2026-12-08T18-44-03-518Z_01a256f8-4f3d-7161-8b81-e4cdf22716cf.jsonl",
+      "tokens_before": 195814,
+      "tokens_after_summary": 25476,
+      "summary_input_tokens": 72308,
+      "summary_chars_before": 234721,
+      "summary_chars_after_mask": 214674,
+      "mask_edits": 13,
+      "mask_reclaimed_tokens": 7996,
+      "bust_tokens": 157299,
+      "saved_summary_input_chars": 20047,
+      "saved_summary_input_tokens": 5012,
+      "skipped_reasons": {
+        "below minMaskTokens": 109,
+        "protected tool": 7,
+        "recent tail": 11
+      },
+      "notes": []
+    },
+    {
+      "path": "2026-11-08T11-33-20-123Z_01a1baef-307b-71d8-9d0f-1ee4b1c27de2.jsonl",
+      "tokens_before": 307641,
+      "tokens_after_summary": 31063,
+      "summary_input_tokens": 132189,
+      "summary_chars_before": 410339,
+      "summary_chars_after_mask": 405211,
+      "mask_edits": 5,
+      "mask_reclaimed_tokens": 5980,
+      "bust_tokens": 199502,
+      "saved_summary_input_chars": 5128,
+      "saved_summary_input_tokens": 1282,
+      "skipped_reasons": {
+        "below minMaskTokens": 214,
+        "protected tool": 1,
+        "recent tail": 15
+      },
+      "notes": []
+    },
+    {
+      "path": "2026-11-30T20-30-54-384Z_01a22e27-41b0-74af-b721-8c499693d054.jsonl",
+      "tokens_before": 321630,
+      "tokens_after_summary": 27791,
+      "summary_input_tokens": 137235,
+      "summary_chars_before": 416193,
+      "summary_chars_after_mask": 350923,
+      "mask_edits": 52,
+      "mask_reclaimed_tokens": 40634,
+      "bust_tokens": 250137,
+      "saved_summary_input_chars": 65270,
+      "saved_summary_input_tokens": 16318,
+      "skipped_reasons": {
+        "below minMaskTokens": 116,
+        "protected tool": 7,
+        "recent tail": 5
+      },
+      "notes": []
+    },
+    {
+      "path": "2026-11-12T18-13-18-127Z_01a1d0f6-ceaf-7440-8e70-20d1c49b336b.jsonl",
+      "tokens_before": 272139,
+      "tokens_after_summary": 19530,
+      "summary_input_tokens": 145626,
+      "summary_chars_before": 454156,
+      "summary_chars_after_mask": 414287,
+      "mask_edits": 23,
+      "mask_reclaimed_tokens": 20261,
+      "bust_tokens": 234566,
+      "saved_summary_input_chars": 39869,
+      "saved_summary_input_tokens": 9967,
+      "skipped_reasons": {
+        "below minMaskTokens": 109,
+        "protected tool": 14,
+        "recent tail": 4
+      },
+      "notes": []
+    },
+    {
+      "path": "2026-11-02T03-25-26-775Z_01a19a4a-5b77-715a-b2f9-63e8b65b10d7.jsonl",
+      "tokens_before": 359926,
+      "tokens_after_summary": 24654,
+      "summary_input_tokens": 150026,
+      "summary_chars_before": 510201,
+      "summary_chars_after_mask": 467670,
+      "mask_edits": 24,
+      "mask_reclaimed_tokens": 19048,
+      "bust_tokens": 263372,
+      "saved_summary_input_chars": 42531,
+      "saved_summary_input_tokens": 10633,
+      "skipped_reasons": {
+        "below minMaskTokens": 238,
+        "protected tool": 7,
+        "recent tail": 13
+      },
+      "notes": []
+    }
+  ]
+}

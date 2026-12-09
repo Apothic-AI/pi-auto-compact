@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Batched tool-result masking (Phase 2).** Before summarising, a boundary may replace aged tool results with typed stubs (bash: command + exit + line count; read: path + offset; generic; duplicate; superseded-read; retired image), spilling the exact original bytes to a content-addressed file the stub names. It runs in ONE batch at a compaction or idle boundary, never per turn: a mask moves the prompt prefix, so per-turn clearing would pay a full-price resend every turn and dwarf the saving. Off by default; see `## Batched masking`.
+- Masking protections: recent-tail window, protected tool categories, an unanswered (in-flight) tool round left verbatim, and tool-call ARGUMENTS never rewritten. Tool-call/result PAIRING is preserved by construction (`context_edit` replaces content and never omits an entry) and proven by `validatePairing`.
+- Minimum-yield gate (`clearAtLeastTokens`, `runwayTokens`, `maxBreakEvenTurns`, and a configurable `realisedCacheDiscount`), plus a spacing guard (`minTurnsBetweenBatches`) that PREVENTS the per-turn shape. `detectPerTurnFiring` reads the mask ledger and reports it if prevention is ever lost.
+- `/compact-mask` prints the effective config and the per-turn verdict; `on|off`, `<key> <value>` and `reset` edit it.
+- Ingestion-time cap (`ingestCapBytes`, off by default): truncates an oversized tool result ON THE WAY IN, before it is ever part of a sent prefix, spilling the full output. Separate mechanism from masking, with a separate failure mode.
+- `shadow/measure-masking.ts` measures the cost delta on the Phase 0 population with **zero** provider calls.
 - Fully configuration-driven threshold precedence: exact provider/model key (or model id), then configured wildcard pattern (most-specific match wins), then generic global fallback (78%). Model rules can be edited in JSON or with `/compact-threshold model <key-or-pattern> <percent|reset>`; applies consistently to preflight, between-tool-batch compaction, and status reporting. Example `"*/gpt-*": 40` is a config value only; no model-family default or branch exists in source.
 - Align uses the effective percentage to derive Pi's per-model `reserveTokens` only when explicitly enabled; it continues to leave explicit user-owned reserves untouched. No installer, live setting, or deployment behavior is changed by this source-only feature.
 

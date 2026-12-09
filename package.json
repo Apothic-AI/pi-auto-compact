@@ -39,7 +39,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/smoke.ts test/integration.ts test/shadow-anchors.ts test/shadow-constraints.ts test/shadow-supersession.ts test/shadow-score.ts test/shadow-apply-nothing.ts",
+    "test": "node --test test/smoke.ts test/integration.ts test/masking.ts test/masking-boundary.ts test/shadow-anchors.ts test/shadow-constraints.ts test/shadow-supersession.ts test/shadow-score.ts test/shadow-apply-nothing.ts",
     "shadow:dry": "node shadow/run.ts --dry-run",
     "shadow:baseline": "node shadow/run.ts"
   },
