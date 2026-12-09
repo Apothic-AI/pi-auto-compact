@@ -97,3 +97,39 @@ throws if the provider is touched.
 
 **If reverted.** The harness silently returns false zeros again — the specific
 failure this epic calls out (a number from a stand-in presented as a baseline).
+
+---
+
+## 2026-12-09 — Streaming fidelity, and an observability gap of my own making
+
+**Problem.** Two more defects surfaced while trying to get a baseline to finish.
+
+1. *Continuation and judging used the non-streaming `completeSimple`.* Production
+   Pi summarises through `streamFn(...).result()` (`completeSummarization` in
+   compaction.js), i.e. streamed. Measured: the non-streaming path was refused
+   outright ("Inference provider refused the request") and took ~120 s to fail, so
+   `--attempts 4` cost up to 8 minutes per transcript and nothing finished.
+2. *No liveness signal until a transcript completed.* The heartbeat I first added
+   sat after `shadowCompact()`, which **includes** the summarisation provider call,
+   so it could not distinguish "slow summary" from "hung". Measured: two runs sat
+   with a zero-byte log for 6-10 minutes and there was no way to tell.
+
+**Change.** Continuation and the judge now go through `runtime.streamSimple(...).result()`
+— the same call shape production uses. The runner prints `[i/N] prepare <path>`
+**before** `shadowCompact` and `[i/N] summarised region=… anchors=… summary=… hop=…`
+after it, so the log states which step is in flight. Summaries are written to
+`--emit-summaries` immediately after generation, before the continuation arm.
+Retries are bounded (`--attempts`), and the report is written after every
+transcript.
+
+**Why it matters beyond convenience.** A recording replay that silently waits is
+indistinguishable from one that is measuring, and the only way to tell them apart
+is a heartbeat emitted before the blocking call. The same reasoning is why the
+retry budget is bounded: an unbounded retry turns a provider outage into an
+indefinite run with no data.
+
+**Tested against.** typecheck clean; `npm test` 70 pass / 0 fail. The heartbeat
+was verified live: `[1/5] prepare …` appears within ~20 s of process start.
+
+**If reverted.** The harness goes back to being unobservable while it waits, and
+its continuation numbers partly measure a call shape the fleet does not use.

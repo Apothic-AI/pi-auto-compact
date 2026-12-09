@@ -218,14 +218,18 @@ async function main(): Promise<void> {
 			const model = hops[Math.min(attempt, hops.length - 1)]!;
 			try {
 				// Runtime-bound completion: the bare pi-ai completeSimple has no provider auth.
-				const response = (await runtime.completeSimple(
-					model,
-					{
-						systemPrompt: "Classify each rule strictly.",
-						messages: [{ role: "user", content: [{ type: "text", text: prompt }] }],
-					} as never,
-					{ maxTokens: Math.max(512, batch.length * 32), cacheRetention: "none" } as never,
-				)) as { stopReason?: string; errorMessage?: string; content?: { text?: string }[] };
+				// Streamed, like production Pi: the non-streaming path was refused on large
+				// contexts where the streaming path works.
+				const response = (await (
+					await runtime.streamSimple(
+						model,
+						{
+							systemPrompt: "Classify each rule strictly.",
+							messages: [{ role: "user", content: [{ type: "text", text: prompt }] }],
+						} as never,
+						{ maxTokens: Math.max(512, batch.length * 32), cacheRetention: "none" } as never,
+					)
+				).result()) as { stopReason?: string; errorMessage?: string; content?: { text?: string }[] };
 				const text = (response.content ?? []).map((block) => block.text ?? "").join("\n");
 				const parsed = parseVerdicts(text, batch.length);
 				if (parsed.some((verdict) => verdict !== null)) {

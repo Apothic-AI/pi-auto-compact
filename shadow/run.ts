@@ -474,6 +474,10 @@ async function main(): Promise<void> {
 
 	for (const candidate of candidates) {
 		const before = sha256File(candidate.path);
+		// TRUE pre-provider heartbeat: shadowCompact() performs the summarisation call,
+		// so without this line a slow or retrying summary is indistinguishable from a
+		// hung process (measured: minutes of an empty log).
+		console.error(`[${reports.length + 1}/${candidates.length}] prepare ${candidate.path}`);
 		const attemptErrors: string[] = [];
 		let hop: { provider: string; model: string } | null = args.dryRun ? null : (hops[0] ?? null);
 		let outcome = await shadowCompact(candidate.path, {
@@ -527,11 +531,21 @@ async function main(): Promise<void> {
 		}
 
 		const anchors = extractAnchors(regionText);
+		console.error(
+			`[${reports.length + 1}/${candidates.length}] summarised region=${regionText.length} chars ` +
+				`anchors=${anchors.length} summary=${outcome.result?.summary.length ?? 0} chars ` +
+				`hop=${hop?.provider ?? "dry-run"} failures=${attemptErrors.length} (continuation next)`,
+		);
 		const chains = extractSupersessionChains(regionText);
 		const constraints = extractConstraints(userRoleTexts(regionMessages), anchors);
 
 		const summary = outcome.result?.summary ?? null;
 		let continuationFailure: string | null = null;
+		if (summary !== null && args.emitSummaries) {
+			mkdirSync(args.emitSummaries, { recursive: true });
+			const name = createHash("sha256").update(candidate.path).digest("hex").slice(0, 12);
+			writeFileSync(join(args.emitSummaries, `${name}.summary.md`), summary);
+		}
 		let exact: ExactValueMetric | null = null;
 		let recurring: RecurringMetric | null = null;
 		let constraintMetric: ConstraintMetric | null = null;
@@ -564,7 +578,12 @@ async function main(): Promise<void> {
 						continuation = await runContinuation(
 							{
 								models: hops.map((hop) => hop.modelRef),
-								complete: runtime.completeSimple.bind(runtime) as never,
+								// Streamed, like production Pi: compaction's own summarisation
+								// path calls streamFn(...).result(). Measured: the non-streaming
+								// call was refused outright on ~100k-token contexts where the
+								// streaming path is what the fleet actually uses.
+								complete: (async (streamModel: unknown, context: unknown, options: unknown) =>
+									(await runtime!.streamSimple(streamModel as never, context as never, options as never)).result()) as never,
 								attempts: Math.max(2, args.attempts),
 							},
 							regionText,
@@ -577,11 +596,8 @@ async function main(): Promise<void> {
 					}
 				}
 			}
-			if (args.emitSummaries) {
-				mkdirSync(args.emitSummaries, { recursive: true });
-				const name = createHash("sha256").update(candidate.path).digest("hex").slice(0, 12);
-				writeFileSync(join(args.emitSummaries, `${name}.summary.md`), summary);
-			}
+			// Persist the summary BEFORE the continuation arm: it is evidence that the
+			// summarisation succeeded, and continuation is the slowest step.
 		}
 
 		reports.push({
