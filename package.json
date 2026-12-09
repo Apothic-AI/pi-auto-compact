@@ -39,7 +39,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/smoke.ts test/integration.ts"
+    "test": "node --test test/smoke.ts test/integration.ts test/shadow-anchors.ts test/shadow-constraints.ts test/shadow-supersession.ts test/shadow-score.ts test/shadow-apply-nothing.ts",
+    "shadow:dry": "node shadow/run.ts --dry-run",
+    "shadow:baseline": "node shadow/run.ts"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.6.0",
