@@ -211,3 +211,112 @@ re-pays AND presents the result as a re-score.
 
 **If reverted.** Any scorer fix forces a full re-payment, so biased numbers are
 likely to survive into the record rather than be corrected.
+
+---
+
+## 2026-12-09 — Phase 1: deterministic exactness layer (swarm-c6v4.3)
+
+**Problem.** Phase 0 measured Pi's checkpoint at ACTIVE VALUE PRESENT 44.5% and
+SUPERSEDED VALUE PRESENTED AS CURRENT 42.4% over 44 supersession chains (bead
+swarm-c6v4.1). A paraphrase of an exact value is worse than an omission because it
+looks right: a paraphrased SHA, bead id or port cannot be recognised as wrong, and
+a superseded value stated without a marker is an active falsehood. No amount of
+prompt tuning makes a model write bytes it did not write.
+
+**Change.** Added `exactness/`, a layer that runs in code and appends a section to
+every checkpoint this extension writes:
+
+- **Anchor index** — bead ids (including child suffixes), commit SHAs (40-hex, or
+  short hex introduced by a revision word), branch names, file paths, ports,
+  PR/issue numbers, keyed numbers and quotas/limits, error strings, URLs. Ranked
+  frequency-desc then recency-desc, capped per category, then cut to a total
+  budget. Every emitted value is a substring of the region (never synthesised,
+  never normalised) and an over-long value is DROPPED with its length recorded,
+  never truncated mid-token.
+- **Verbatim instruction ledger** — real operator/leader messages from the
+  compacted region, newest first, byte-identical head/tail with every elided
+  middle counted. Synthetic rows (injected context, system reminders, skill
+  expansions, compaction framing) are excluded by a marker that must START the
+  message, so a real brief that merely mentions `<pi_context>` is kept.
+- **Supersedes chains** — literal fact changes resolved per hop: the last value is
+  ACTIVE, every earlier value is carried with its sequence and the timestamp of
+  the message that carried it, tagged `SUPERSEDED`. A superseded value is removed
+  from the exact-value list (where a bare value reads as current) and its removal
+  is counted as a drop reason, so it is neither silent nor stale.
+- **Recovery footer** — transcript path (or session id), the first kept entry id,
+  `grep -F -- '<string>' <transcript>` and "do not guess". Originals stay
+  append-only; the checkpoint is stated to be a projection.
+- **Handoff guards** — reference-only, latest-user-wins, reverse-signals,
+  memory-authoritative, tools-active, each pinned by id in the tests.
+
+**Why this approach.** The appendix is generated from the messages the compaction
+is about to discard, so it costs no model call and lands in the same prompt-prefix
+rewrite as the summary: one cache break per compaction, not two. The extractor was
+MOVED out of `shadow/anchors.ts` and `shadow/supersession.ts` (which now re-export
+it) rather than copied, because two copies of the same regexes drift and then the
+harness scores a different population than production emits.
+
+**Wiring, and why Pi's own path is covered.** The mid-run `turn_end` draft path was
+already ours. Pi's `/compact`, threshold and overflow compactions reach the model
+through `session_before_compact`, which may return the whole result; the handler
+therefore runs the same single `compact()` call Pi would have made, appends the
+layer and returns it, and Pi skips its own summarisation. Verified in
+`test/integration.ts` (preflight arm): the compaction entry carries the appendix
+and the anchor digest. If the handler fails it returns undefined and Pi compacts
+exactly as before — a checkpoint without the appendix is still a working
+checkpoint.
+
+**Configuration.** `exactness` block in `~/.pi/agent/pi-auto-compact.json`
+(`enabled`, `anchorBudget`, `maxValueChars`, `ledgerBudgetChars`,
+`ledgerPerMessageChars`, `supersedes`), default enabled. Fleet rollout (shadow,
+canary, version bump, pin) is Phase 6's decision; this entry does not change any
+machine's settings.
+
+**Deliberate limits, stated because they bound every claim made from this.**
+(a) The layer reads the RAW messages, while Phase 0 scores Pi's serialisation,
+which truncates tool results to 2000 chars — so a Phase 0 recall number is a FLOOR
+on what this layer covers, not a census. (b) Chains are detected only from literal
+json/kv/flag/known-key forms, so a fact change stated only in prose is invisible
+and the chain population is a FLOOR. (c) Quotas and limits are covered by `number`
+(keyed forms), not a separate category, so one token is not double-counted. (d) The
+ledger re-quotes up to 6 KB of old user text by design; that is instruction
+recovery, not history restoration, and it is bounded.
+
+**Tested against.** `npm run typecheck` clean. `npm test` **113 pass / 0 fail**
+(read from `node --test` over the exact `npm test` file list). 43 of those are new
+deterministic arms across four files. Every arm has a mutant that must fail it, and
+a production-mutation campaign confirmed the gates are not self-referential: seven
+mutations, seven RED, each naming the test that caught it —
+
+| mutation | caught by |
+|---|---|
+| anchor values truncated before rendering | `per-category caps …` (byte-identical property) |
+| category-cap drop no longer counted | `per-category caps …` (accounting) |
+| ledger iterated oldest-first | `real messages are quoted newest-first …` |
+| elision recorded as 0 while text is cut | `quoted halves are byte-identical …` |
+| `SUPERSEDED` label changed to "also current" | `the rendered chain marks every superseded value …` |
+| search instruction removed from the footer | `item 5, 6, 7 and 8 hold together …` |
+| `tools-active` guard renamed away | `the handoff guard set is pinned …` |
+
+The first pass of that campaign found a real gap: renaming a guard id was
+invisible, because the guard test checked presence against the implementation's own
+list. The guard set is now pinned by an independent constant.
+
+**Fixture corrections made because the layer changed what a probe measures** (each
+one is a probe that would otherwise report the wrong subject):
+`test/integration.ts` now places its synthetic history marker in the MIDDLE of the
+history message (150k chars either side), because the ledger legitimately re-quotes
+a bounded excerpt and a marker near the start would measure the ledger instead of a
+history leak. `test/smoke.ts` narrows the details assertion to the file-operation
+keys and asserts the exactness evidence beside them, and asserts that the model's
+summary is the HEAD of the checkpoint with the appendix appended.
+
+**Not measured.** No provider run: every property here is deterministic and none
+requires a model, so an LLM end-to-end run would not test this layer — the effect
+on continuation quality is Phase 5's gate, which scores the assembled checkpoint.
+`alignPiThreshold` and all live settings are untouched.
+
+**If reverted.** Checkpoints return to a paraphrase with no anchors, no verbatim
+instructions, no supersedes marking and no transcript pointer: the 42.4%
+superseded-as-current rate and the exact-value losses of Phase 0 come back, and
+Phase 5 would have nothing deterministic to gate on.

@@ -66,6 +66,58 @@ The boundary is a **completed tool batch**, not each individual tool call:
 
 > **Note on `reserveTokens` and summary length**: Starting in Pi 1.4.0, `compaction.reserveTokens` only controls when Pi's built-in compaction triggers; summary requests use the model's output limit (`maxTokens`). (`0.8 × reserveTokens` only applied to Pi versions earlier than 1.4.0.)
 
+## Deterministic exactness appendix
+
+Every checkpoint this extension writes gets a machine-extracted appendix after the
+model's summary. It costs no model call — it is extracted in code from the messages
+the compaction is about to discard — and it rides the same prompt-prefix rewrite as
+the summary, so it adds no extra cache break.
+
+- **Exact values**, copied byte-for-byte and never paraphrased: bead ids, commit
+  SHAs, branch names, file paths, ports, PR/issue numbers, keyed numbers and
+  quotas/limits, error strings, URLs. Ranked by frequency then recency, capped per
+  category, cut to a total budget. A value that does not fit is dropped and
+  COUNTED (category and reason); nothing is truncated mid-token.
+- **Verbatim instructions** — real operator/leader messages from the compacted
+  region, newest first, byte-identical with every elided middle counted. Injected
+  context and other synthetic rows are excluded.
+- **Supersedes chains** — for a pin/port/quota/decision that changed, the ACTIVE
+  value plus every earlier value tagged `SUPERSEDED` with its sequence and the
+  timestamp that carried it. A superseded value is never listed as a current exact
+  value.
+- **Context recovery** — the transcript path, the first kept entry id, and
+  `grep -F -- '<exact string>' <transcript>`; the originals stay append-only
+  because a checkpoint is a projection, not a deletion.
+- **Handoff guards** — reference-only, latest user message wins, reverse signals
+  (`stop` / `never mind`) kill in-flight work, persistent memory and project
+  instructions are authoritative over the summary, and all tools remain fully
+  active.
+
+It is applied both to this extension's mid-run `turn_end` compaction and to Pi's own
+`/compact`, threshold and overflow paths (via `session_before_compact`, for the
+single model call Pi would have made anyway).
+
+Configure it under `exactness` in `pi-auto-compact.json`:
+
+```json
+{
+  "exactness": {
+    "enabled": true,
+    "anchorBudget": 120,
+    "ledgerBudgetChars": 6000,
+    "supersedes": true
+  }
+}
+```
+
+Limits, because they bound what the appendix can promise: chains are detected only
+from literal forms (`key: value`, JSON, `--flag value`), so a fact change stated
+only in prose is not tracked; the layer reads the raw messages while the shadow
+harness scores Pi's serialisation (which truncates tool results), so a harness
+recall number is a floor. The appendix is deterministic — identical input yields
+identical bytes and an identical anchor-section digest — and that digest is recorded
+in the compaction entry's `details.exactness`.
+
 ## Behavior
 
 - **Preflight trigger (`input`)**: when you submit a prompt while the agent is idle, the extension estimates `current context + your input` (using Pi's own token estimator). At or above the threshold, it runs `ctx.compact()` once before sending the prompt, so long inputs never interrupt a running tool chain.

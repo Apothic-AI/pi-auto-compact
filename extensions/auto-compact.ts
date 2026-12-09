@@ -17,6 +17,12 @@ import {
 	type FileOperations,
 	type ProjectedSessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import {
+	buildAppendix,
+	DEFAULT_EXACTNESS_CONFIG,
+	normaliseExactnessConfig,
+	type ExactnessConfig,
+} from "../exactness/render.ts";
 
 const DEFAULT_THRESHOLD = 78;
 /**
@@ -45,6 +51,8 @@ interface PluginConfig {
 	alignPiThreshold: boolean;
 	/** reserveTokens this extension wrote, keyed by provider/model, so align off can undo them. */
 	alignedReserveTokens: Record<string, number>;
+	/** Deterministic exactness layer appended to every checkpoint this extension writes. */
+	exactness: ExactnessConfig;
 }
 
 function defaultConfig(): PluginConfig {
@@ -53,6 +61,7 @@ function defaultConfig(): PluginConfig {
 		modelThresholds: {},
 		alignPiThreshold: false,
 		alignedReserveTokens: {},
+		exactness: { ...DEFAULT_EXACTNESS_CONFIG },
 	};
 }
 
@@ -104,6 +113,7 @@ function parseConfig(raw: unknown, fallback: PluginConfig): PluginConfig {
 			!Array.isArray(alignedReserveTokens)
 				? { ...alignedReserveTokens }
 				: fallback.alignedReserveTokens,
+		exactness: normaliseExactnessConfig(source.exactness),
 	};
 }
 
@@ -261,6 +271,66 @@ function readPiRetryPolicy(pi: ExtensionAPI): CompactRetryPolicy | undefined {
 		};
 	} catch {
 		return undefined;
+	}
+}
+
+type CompactedCheckpoint = Awaited<ReturnType<typeof compact>>;
+
+/**
+ * Append the deterministic exactness layer to a checkpoint.
+ *
+ * The model's summary is untouched in front and the appendix follows it, so a
+ * reader cannot mistake machine-extracted values for model prose. Nothing here
+ * calls a model: the appendix is extracted from the messages this compaction is
+ * about to discard, which is why it costs one cache break per compaction and no
+ * extra tokens of generation.
+ *
+ * Failure degrades to the checkpoint Pi produced. An appendix is an improvement
+ * to a checkpoint; failing the compaction to protect it would be the worse bug,
+ * and a mid-turn compaction failure can drop a whole turn.
+ */
+function withExactness(
+	result: CompactedCheckpoint,
+	input: {
+		messages: readonly unknown[];
+		firstKeptEntryId: string | null;
+		ctx: ExtensionContext;
+		exactness: ExactnessConfig;
+	},
+): CompactedCheckpoint {
+	try {
+		let transcriptPath: string | null = null;
+		let sessionId: string | null = null;
+		try {
+			const manager = input.ctx.sessionManager as
+				| { getSessionFile?: () => string | undefined; getSessionId?: () => string }
+				| undefined;
+			transcriptPath = manager?.getSessionFile?.() ?? null;
+			sessionId = manager?.getSessionId?.() ?? null;
+		} catch {
+			// The pointer degrades; the values, instructions and chains do not.
+		}
+		const appendix = buildAppendix({
+			messages: input.messages,
+			summary: result.summary,
+			firstKeptEntryId: input.firstKeptEntryId,
+			transcriptPath,
+			sessionId,
+			config: input.exactness,
+		});
+		if (!appendix.text) return result;
+		const existing = result.details;
+		// Keep Pi's own details (readFiles/modifiedFiles) and add the layer's evidence
+		// beside them, never in place of them.
+		const details =
+			existing && typeof existing === "object"
+				? { ...(existing as Record<string, unknown>), exactness: appendix.details }
+				: { exactness: appendix.details };
+		return { ...result, summary: `${result.summary}\n\n${appendix.text}`, details };
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		notifySafe(input.ctx, `Exactness layer skipped (checkpoint kept as produced): ${message}`, "warning");
+		return result;
 	}
 }
 
@@ -958,15 +1028,21 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			setStatusOnce(ctx, undefined);
+			const checkpoint = withExactness(result, {
+				messages: preparation.messagesToSummarize,
+				firstKeptEntryId: result.firstKeptEntryId,
+				ctx,
+				exactness: config.exactness,
+			});
 			return {
 				entries: [
 					...(event.entries ?? []),
 					{
 						type: "compaction" as const,
-						summary: result.summary,
-						firstKeptEntryId: result.firstKeptEntryId,
-						details: result.details,
-						usage: result.usage,
+						summary: checkpoint.summary,
+						firstKeptEntryId: checkpoint.firstKeptEntryId,
+						details: checkpoint.details,
+						usage: checkpoint.usage,
 					},
 				],
 			};
@@ -981,6 +1057,50 @@ export default function (pi: ExtensionAPI) {
 				`Mid-run auto-compact failed: ${message}. Continuing without compaction.`,
 				"warning",
 			);
+			return;
+		}
+	});
+
+	// Pi's own compaction paths (`/compact`, the threshold, overflow recovery) reach
+	// the model through `session_before_compact`, which may supply the whole result.
+	// Taking that path when the layer is enabled means those checkpoints carry the
+	// appendix too, for the SAME single model call Pi would have made — Pi skips its
+	// own `compact()` when a handler returns a compaction. Disabled or failed, this
+	// returns undefined and Pi takes its own path exactly as before.
+	pi.on("session_before_compact", async (event, ctx) => {
+		config = loadConfig(config);
+		if (!config.exactness.enabled) return;
+		if (!ctx.model || !ctx.modelRegistry?.streamSimple) return;
+		const preparation = event.preparation as CompactionPreparation | undefined;
+		if (!preparation || preparation.messagesToSummarize.length === 0) return;
+		try {
+			const result = await compact(
+				preparation,
+				ctx.model,
+				undefined,
+				undefined,
+				event.customInstructions,
+				event.signal,
+				ctx.thinkingLevel,
+				(model, context, options) =>
+					ctx.modelRegistry.streamSimple(
+						model,
+						context,
+						options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
+					),
+				undefined,
+				readPiRetryPolicy(pi),
+			);
+			const checkpoint = withExactness(result, {
+				messages: preparation.messagesToSummarize,
+				firstKeptEntryId: result.firstKeptEntryId,
+				ctx,
+				exactness: config.exactness,
+			});
+			return { compaction: checkpoint };
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			notifySafe(ctx, `Exactness layer stood down, Pi compacts normally: ${message}`, "warning");
 			return;
 		}
 	});
