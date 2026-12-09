@@ -320,3 +320,87 @@ on continuation quality is Phase 5's gate, which scores the assembled checkpoint
 instructions, no supersedes marking and no transcript pointer: the 42.4%
 superseded-as-current rate and the exact-value losses of Phase 0 come back, and
 Phase 5 would have nothing deterministic to gate on.
+## 2026-12-09 — Phase 2: batched deterministic masking before summarising (swarm-c6v4.4)
+
+**Problem.** Phase 0 measured summarising with DeepSeek V4.1 Flash: exact-value recall
+40.0%, constraint survival 36.4%, superseded values presented as current 42.4%, and the
+summarisation call itself uncached full-price ($0.010440 over the population) with a
+41.8-turn payback. Summarising is expensive AND lossy, and most of what it eats is tool
+output that has already done its job.
+
+**Change.** `extensions/masking.ts` + boundary wiring in `extensions/auto-compact.ts`.
+A boundary (a compaction, or the run settling) may replace aged tool results with typed
+stubs via `context_edit` drafts, spilling the exact original bytes to a
+content-addressed file the stub names and digests. Off by default (`masking.enabled`).
+
+**Why a `context_edit` and not an omission.** A `context_edit` replaces one entry's
+*content*; the entry keeps its role, its `toolCallId` and its `toolName`. Tool-call /
+tool-result pairing is therefore preserved BY CONSTRUCTION. Omitting a result
+(`replacement: null`) would produce a request with a call and no result, which is
+malformed — so the design makes the malformed shape unrepresentable rather than
+merely discouraged, and `validatePairing()` proves the invariant on the exact message
+list the provider would receive.
+
+**Why ONE BATCH, never per turn.** Every edit moves the prompt prefix, so the next
+send pays full price for everything after the earliest edited entry. A per-step masker
+busts the cache on every turn and that cost dwarfs what it saves. Measured here: the
+reclaimed bytes and the busted prefix are the same order of magnitude, so the payback
+is a small number of turns at best and negative per-turn.
+
+**Two economically different arms, priced differently ON PURPOSE.**
+1. *Mask WITH a summary* — the summary moves the prefix anyway, so masking costs
+   nothing extra, and the summarisation call is uncached full-price (Phase 0 measured
+   `cacheRead: 0`), so shrinking its input is a direct saving with NO cache assumption.
+   Measured: 637,384 → 594,172 input tokens, $0.010440 → $0.009936, **4.82% saved**.
+2. *Mask ONLY* — depends on what a cache hit is worth. The two sources disagree ~10x:
+   the price sheet's `cache_ratio 0.02` implies a 98% discount; Phase 0's BILLING check
+   found the pin charges 91.2% of the fresh price (an 8.8% discount). At 8.8% a batch
+   pays back in **1.14 turns**; at 98% it needs **576**. Both are reported. This is why
+   `realisedCacheDiscount` is config and not a constant, and why the direction is
+   counter-intuitive: a route with a BIG cache discount pays back SLOWLY.
+
+**The protection window is in TOKENS, and that is not enough on its own.** A single
+tool output larger than `protectRecentTokens` consumes the window alone, so "protect
+the recent tail" degenerates to "protect the newest entry" and a heavy lane would mask
+on every turn — exactly the failure the evidence warns about. Found by running the
+boundary test, not by reasoning. Fix: `minTurnsBetweenBatches` (default 2) refuses a
+second prefix-moving batch within 2 turns of the last. That is PREVENTION.
+`detectPerTurnFiring()` is the DETECTOR, kept as the arm that catches a regression if
+prevention is ever lost — the boundary test deliberately disables the guard and asserts
+the detector goes RED.
+
+**Idempotence.** A stub is recognised by its marker, so a second boundary plans nothing
+over an already-masked history. Verified at the unit level (plan twice = empty second
+plan; content after two passes equals content after one) and at the boundary level (two
+boundaries over the same history produce exactly one committed `context_edit`).
+
+**Tested against.** typecheck clean; **121 pass / 0 fail** (73 existing + 48 new: 40
+deterministic masking arms and 8 real-Pi-boundary arms). Notable RED arms, each shown to
+fail before its fix: the pairing validator rejects a missing result, an orphan result
+and a duplicate result (a green validator proves nothing without these); a later NARROWER
+read does not supersede a wider one and a read at a different offset does not either;
+spill bytes are never written when they no longer match the stub's digest; and the
+per-turn detector fires on a consecutive-turn ledger while staying silent on a batched
+one. Two real defects were found by these arms rather than by inspection: the payback
+formula was inverted (a high cache discount must pay back SLOWLY), and the ledger counted
+plan edits rather than EMITTED drafts, so a batch whose targets a compaction summarised
+away was recorded as a prefix move that never happened.
+
+**Instrument honesty, measured.** The 4.82% saving is a FLOOR. Saved tokens use Pi's
+chars/4 estimator; the baseline measured 637,384 real input tokens against 506,402
+chars/4 for the same serialised region (ratio 1.259). That excess mixes fixed prompt
+overhead (not removable) with tokeniser density (which would scale the saving), and this
+instrument cannot separate them — so the truth lies between 1.00x and 1.26x of the quoted
+figure and the lower end is quoted. Also a hard cap, not a tuning choice: Pi's serialiser
+truncates every tool result to 2000 chars before summarising, so masking a 75k-token
+output can save at most ~2000 chars of summariser input. That is why the number is a few
+percent and not the tens of percent a raw token count suggests.
+
+**Not measured, and stated as such.** Realised cache hit on the turns AFTER a mask-only
+batch (needs a live lane). Summary quality under masked input (a smaller summary is
+cheaper, not necessarily better). Any model other than the one the baseline ran.
+
+**If reverted.** The summary call pays full price for tool output it is about to discard,
+and the only lever left is summarising more often — which Phase 0 measured as both
+expensive and lossy.
+

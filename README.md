@@ -129,6 +129,70 @@ in the compaction entry's `details.exactness`.
 - **Requires a known context window**: if the active model/session doesn't report one (or usage is unknown, e.g. right after a compaction), checks skip cleanly and Pi's built-in compaction covers it.
 - Session switches/reloads mid-compaction are detected; stale callbacks never touch the new session's status.
 
+## Batched masking (opt-in, off by default)
+
+Before summarising, a boundary can replace aged tool results with **typed stubs** and spill
+the exact original bytes to a content-addressed file the stub names and digests. Evidence:
+OpenHands / Complexity Trap (arXiv:2508.21433) and Beyond Token Savings (arXiv:2609.32961)
+find deterministic masking before summarising halves cost and matches or beats a summary.
+
+**It runs in ONE BATCH at a compaction or idle boundary — never per turn.** A mask moves the
+prompt prefix, so the next send pays full price for everything after the earliest edited
+entry; per-turn clearing would pay that every turn and dwarf the saving.
+
+Stub kinds: `bash` (command + exit + line count), `read` (path + offset), `generic`,
+`duplicate` (byte-identical, newest kept), `superseded-read` (an older read a later, wider
+read covered), and `image-retired` (newest kept).
+
+```json
+{
+  "masking": {
+    "enabled": false,
+    "clearAtLeastTokens": 4096,
+    "runwayTokens": 4096,
+    "protectRecentTokens": 12000,
+    "protectedTools": ["edit", "write"],
+    "keepNewestImages": 1,
+    "minMaskTokens": 512,
+    "dedupIdentical": true,
+    "supersedeReads": true,
+    "maskSummariserInput": true,
+    "ingestCapBytes": 0,
+    "realisedCacheDiscount": 0.088,
+    "maxBreakEvenTurns": 1,
+    "minTurnsBetweenBatches": 2
+  }
+}
+```
+
+`/compact-mask` shows the effective config and the per-turn verdict; `on`, `off`,
+`<key> <value>` and `reset` edit it.
+
+Three settings decide whether a batch is worth taking, and all are config because they
+are properties of a *route and a workload*, not of this code:
+
+- `clearAtLeastTokens` — don't move the prefix to reclaim a trivial amount.
+- `runwayTokens` — a mask that is the whole action must leave headroom below the trigger,
+  or the next tool call crosses it again and the prefix moves twice for one reclaim.
+- `maxBreakEvenTurns` + `realisedCacheDiscount` — the measured payback ceiling.
+
+**`realisedCacheDiscount` must come from BILLING, never from a price sheet.** Phase 0
+measured this pin charging 91.2% of the fresh price for a cached token (an 8.8% discount)
+where the price sheet's `cache_ratio 0.02` implies 98%. The same batch pays back in 1.14
+turns at 8.8% and 576 turns at 98%. The direction is counter-intuitive: a route with a big
+cache discount pays back slowly, because each busted token loses most of its price once
+while each reclaimed token saves little per turn.
+
+**Measured cost delta** (`shadow/measure-masking.ts`, zero provider calls, Phase 0
+population): masking alongside the summary saves **4.82%** of the summarisation call
+($0.010440 → $0.009936), and that figure is a FLOOR — see `measurements/phase2-masking/`.
+
+Protections: the recent tail, protected tool categories, an in-flight (unanswered) tool
+round, and tool-call **arguments** are never rewritten. Tool-call/result **pairing** is
+preserved by construction — a mask replaces an entry's content and never omits the entry —
+and proven by `validatePairing()` on the exact message list the provider receives.
+`minTurnsBetweenBatches` prevents the per-turn shape; `detectPerTurnFiring()` detects it if
+prevention is ever lost.
 ## Development
 
 ```bash
