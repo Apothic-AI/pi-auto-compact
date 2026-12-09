@@ -1,0 +1,17 @@
+{
+  "input": 0.011647,
+  "cached_input": 0.000233,
+  "output": 0.046588,
+  "source": "subrouterctl model pricing -o json, row deepseek-v4.1-flash-1017, fetched 2026-12-08T23:49:24+00:00",
+  "derivation": "billing_expr coefficients (p/c/cr, CNY per 1M tokens) divided by 6.8 to USD; cross-check vs official_input_price*model_ratio",
+  "billing_expr": "tier(\"context_1\", c * 0.3168 + cr * 0.001584 + img_o * 0 + p * 0.0792)",
+  "sheet_official_input_price": 0.15,
+  "sheet_official_output_price": 0.6,
+  "sheet_model_ratio": 0.075,
+  "sheet_cache_ratio": 0.02,
+  "cross_check_via_model_ratio_usd": {
+    "input": 0.01125,
+    "output": 0.045,
+    "cached_input": 0.000225
+  }
+}

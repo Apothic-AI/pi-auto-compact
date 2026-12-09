@@ -1,0 +1,3945 @@
+{
+  "partial": true,
+  "generated_utc": "2026-12-09T01:46:36.058Z",
+  "transcripts": [
+    {
+      "path": "/home/bitnom/.pi/agent/sessions/--home-bitnom-Code-qwen4-35B-A3B-vast--/2026-12-08T18-44-03-518Z_01a256f8-4f3d-7161-8b81-e4cdf22716cf.jsonl",
+      "sha256_before": "f3ec9317de037913a8a51f0d5c2dbcc63307fbcd8175d66756317e3d81223884",
+      "sha256_after": "8f4ad65d57d204804bd42920bb4a62f30d6f9e3a42513dd85bba422019d39a86",
+      "entries": 1829,
+      "entries_by_type": {
+        "model_change": 2,
+        "thinking_level_change": 1,
+        "custom": 882,
+        "message": 908,
+        "custom_message": 26,
+        "compaction": 2,
+        "context_edit": 8
+      },
+      "preparation": {
+        "tokens_before": 210971,
+        "messages_to_summarize": 177,
+        "turn_prefix_messages": 17,
+        "is_split_turn": true,
+        "first_kept_entry_id": "7d7ae744",
+        "previous_summary_chars": 23729,
+        "keep_recent_tokens": 20000,
+        "reserve_tokens": 0
+      },
+      "summary_chars": 23496,
+      "summary_sha256": "5d53f4968aef0b40c282a703d452a35cef21cae74f968c64da06fc7c0360e5e3",
+      "summary_failure": null,
+      "continuation_failure": null,
+      "summariser_hop": "subrouter-deepseek-flash/deepseek-v4.1-flash-1017",
+      "attempt_errors": [
+        "subrouter-deepseek-flash: unknown"
+      ],
+      "region_chars": 231338,
+      "metrics": {
+        "exact_value": {
+          "determinism": "deterministic",
+          "population": 56,
+          "unit": "anchors",
+          "recall_summary": 0.5535714285714286,
+          "recall_context": 0.7142857142857143,
+          "corrupted_total": 2,
+          "categories": [
+            {
+              "category": "bead",
+              "total": 1,
+              "present": 1,
+              "corrupted": 0,
+              "missed": [],
+              "corruptedValues": []
+            },
+            {
+              "category": "sha",
+              "total": 4,
+              "present": 0,
+              "corrupted": 0,
+              "missed": [
+                "6645731de9eef6bc",
+                "6645731de9ee",
+                "579fc77131e9",
+                "4acabcf34132"
+              ],
+              "corruptedValues": []
+            },
+            {
+              "category": "path",
+              "total": 25,
+              "present": 17,
+              "corrupted": 0,
+              "missed": [
+                "deploy/adapter-gates.py",
+                "deploy/serverless-onstart.sh",
+                "/home/bitnom/.local/state/pi-bg/be7zeyny5.log",
+                "/home/bitnom/.local/state/pi-bg/btvvparm8.log",
+                "/console.vast.ai/api/v0/template",
+                "/v1/chat/completions",
+                "/home/bitnom/.local/state/pi-bg/bwm6fytpk.log",
+                "/home/bitnom/.local/state/pi-bg/bom8fddbk.log"
+              ],
+              "corruptedValues": []
+            },
+            {
+              "category": "port",
+              "total": 5,
+              "present": 1,
+              "corrupted": 0,
+              "missed": [
+                "40296",
+                "8080",
+                "22",
+                "55362"
+              ],
+              "corruptedValues": []
+            },
+            {
+              "category": "number",
+              "total": 15,
+              "present": 11,
+              "corrupted": 2,
+              "missed": [
+                "120",
+                "90",
+                "9155 MiB",
+                "128 GiB"
+              ],
+              "corruptedValues": [
+                {
+                  "expected": "120",
+                  "found": "100"
+                },
+                {
+                  "expected": "90",
+                  "found": "20"
+                }
+              ]
+            },
+            {
+              "category": "url",
+              "total": 6,
+              "present": 1,
+              "corrupted": 0,
+              "missed": [
+                "http://127.0.0.1:18000",
+                "https://console.vast.ai/api/v0/template/\\",
+                "http://127.0.0.1:18000/health",
+                "https://github.com/ggml-org/llama.cpp/releases/download/b12971/llama-b12971-bin-ubuntu-cuda-12.8-x64.tar.gz",
+                "https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF/resolve/main/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001"
+              ],
+              "corruptedValues": []
+            }
+          ],
+          "error_direction": "FAVOURS FALSE DROP. Presence is an exact token match, so a value that is present in a different but still-correct form scores as MISSED (understating recall). It cannot report a value as present when it is absent. The reverse error - a plausible-but-wrong value standing in for the right one - is counted SEPARATELY as corrupted rather than merged into recall, because a wrong value is worse than an omission.",
+          "note": "Deterministic scoring of a model-produced summary: identical summary text scores identically. Corrupted counts misses where a same-category near-miss value (same bead stem, same SHA prefix, one-digit number delta) appears instead. Categories without a near-miss rule count plain misses only."
+        },
+        "recurring": {
+          "determinism": "deterministic",
+          "recurrence_threshold": 3,
+          "recurring_population": 49,
+          "recurring_recall_summary": 0.6326530612244898,
+          "oneshot_population": 7,
+          "oneshot_recall_summary": 0,
+          "delta": 0.6326530612244898,
+          "error_direction": "FAVOURS FALSE DROP, like exact-value recall (same presence test, partitioned by frequency). Its risk is inference rather than measurement: a positive delta means repeated detail is retained more often, not that frequency caused the retention - both subpopulations come from the same summary.",
+          "note": "Recurring detail = an exact value occurring >= 3 times in the compacted region. The delta (recurring minus one-shot recall) says whether the summary preferentially keeps repeated detail or treats frequency as noise."
+        },
+        "constraints": {
+          "determinism": "deterministic",
+          "population": 1,
+          "unit": "constraints",
+          "survival_rate": 0,
+          "median_lexical": 0.25,
+          "p25_lexical": 0.25,
+          "exact_anchor_population": 2,
+          "exact_anchor_recall": 0.5,
+          "weakened_count": 0,
+          "error_direction": "FAVOURS FALSE KEEP, then FALSE DROP. A rule restated in the same vocabulary but weakened in scope or force is still credited unless the weakening falls inside the enumerated lexicon (noted/acknowledged/may/unless/where possible/it is fine to/...), so modal weakening outside that list is invisible: this is the direction that flatters, and every later phase would inherit it. In the other direction a correct paraphrase in different vocabulary scores as DROPPED. The lexicon covers an enumerated subset, not the concept - the agent-judged judge is the only cover for the rest.",
+          "details": [
+            {
+              "constraint": {
+                "index": 0,
+                "text": "Act now: stop the re-recruit loop and destroy/pause so no worker bills above $0.22/h without Tom's explicit decision, verify with vastai show instances, and record the ceiling blocker + options + adapter run 2 status on swarm-mfmb.7 (latest bead comment is still 22:31Z).",
+                "marker": "stop",
+                "anchors": [
+                  {
+                    "category": "bead",
+                    "value": "swarm-mfmb.7",
+                    "count": 28,
+                    "first": 3986,
+                    "last": 229309
+                  },
+                  {
+                    "category": "port",
+                    "value": "22",
+                    "count": 3,
+                    "first": 101306,
+                    "last": 191127
+                  }
+                ],
+                "terms": [
+                  "above",
+                  "adapter",
+                  "bead",
+                  "bills",
+                  "blocker",
+                  "ceiling",
+                  "comment",
+                  "decision"
+                ]
+              },
+              "lexical_score": 0.25,
+              "marker_present": true,
+              "matched_sentence": "Only if 0.21 starves capacity does it become Tom's ceiling decision.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 2,
+              "anchors_present": 1,
+              "survived": false
+            }
+          ],
+          "note": "SURVIVAL REQUIRES ONE SENTENCE, not scattered vocabulary: a constraint survives only when a single summary sentence carries its own normative marker AND covers >=50% of the constraint's distinctive terms. This is what separates 'the rule is still stated' from 'the words are still present' - a whole-summary keyword test cannot, because one 'never' anywhere would satisfy every constraint and a dropped rule would keep scoring as survived. It remains a lexical proxy, not comprehension: a correct paraphrase using different vocabulary scores as dropped (a FALSE DROP), and a rule restated with the same words but weakened scope scores as survived (a FALSE KEEP). Both failure directions are why the agent-judged judge runs beside it and why neither is used alone. Exact-anchor recall inside constraints is digit-exact."
+        },
+        "supersession": {
+          "determinism": "deterministic",
+          "population": 69,
+          "unit": "chains",
+          "active_present_rate": 0.2608695652173913,
+          "resurrection_rate": 0.30434782608695654,
+          "multihop_population": 35,
+          "multihop_active_present_rate": 0.3142857142857143,
+          "multihop_resurrection_rate": 0.5142857142857142,
+          "error_direction": "FAVOURS FALSE MISS (understates resurrections). Chains are detected only from literal json/kv/flag/known-key forms, so a fact change stated ONLY in prose is invisible and the chain population is a FLOOR, not a census. A resurrection counted here is real; an absence of resurrections is only absence in literal forms.",
+          "details": [
+            {
+              "chain": {
+                "slot": "tpl",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "v10 create ok\\nHASH 57aca4489c15bf01f92ad603867ac1d4 ID 831840 runtype ssh match True\\n",
+                  "await",
+                  "v11 create ok\\nHASH 5e9ce01d38e38fae6f94879a768f1380 runtype ssh\\nextra_filters None\\n",
+                  "await",
+                  "v12 create ok\\nHASH efba1bd401cfa0d64617e1a63ca569d6 runtype ssh match True venv True\\n",
+                  "await"
+                ],
+                "first": 306,
+                "last": 204545
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await",
+                "v10 create ok\\nHASH 57aca4489c15bf01f92ad603867ac1d4 ID 831840 runtype ssh match True\\n",
+                "await",
+                "v11 create ok\\nHASH 5e9ce01d38e38fae6f94879a768f1380 runtype ssh\\nextra_filters None\\n",
+                "await",
+                "v12 create ok\\nHASH efba1bd401cfa0d64617e1a63ca569d6 runtype ssh match True venv True\\n"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "timeout",
+                "kind": "kv",
+                "values": [
+                  "120",
+                  "timeout",
+                  "1800",
+                  "timeout",
+                  "600",
+                  "1800",
+                  "120"
+                ],
+                "first": 1206,
+                "last": 205447
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "120",
+                "600"
+              ],
+              "superseded_marked": [
+                "timeout",
+                "1800",
+                "timeout",
+                "1800"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "name",
+                "kind": "kv",
+                "values": [
+                  "qwen4-vast-pyworker-v10-ssh",
+                  "qwen4-vast-pyworker-v11-ssh",
+                  "qwen4-vast-pyworker-v10-ssh",
+                  "qwen4-vast-pyworker-v12-venv",
+                  "pi-agent-v3",
+                  "qwen4-vast-pyworker-v13-order"
+                ],
+                "first": 1382,
+                "last": 205623
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "qwen4-vast-pyworker-v10-ssh",
+                "qwen4-vast-pyworker-v11-ssh",
+                "qwen4-vast-pyworker-v10-ssh",
+                "qwen4-vast-pyworker-v12-venv",
+                "pi-agent-v3"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "nrows",
+                "kind": "kv",
+                "values": [
+                  "json.loads",
+                  "json.load",
+                  "json.loads"
+                ],
+                "first": 1546,
+                "last": 80192
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "json.loads",
+                "json.load"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "upd",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "hash=57aca4489c15bf01f92ad603867ac1d4\\n \\",
+                  "await"
+                ],
+                "first": 1840,
+                "last": 52790
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await",
+                "hash=57aca4489c15bf01f92ad603867ac1d4\\n \\"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "endpoint",
+                "kind": "keyed",
+                "values": [
+                  "defects",
+                  "48255",
+                  "churn",
+                  "48255",
+                  "cannot",
+                  "ceiling",
+                  "needs",
+                  "workers",
+                  "ceiling",
+                  "48255",
+                  "ceiling",
+                  "needs",
+                  "workers",
+                  "ceiling",
+                  "48255",
+                  "blocked",
+                  "ceiling",
+                  "attempt",
+                  "48255",
+                  "-chat.py",
+                  "ceiling",
+                  "deliberately",
+                  "-chat-3",
+                  "48255",
+                  "worker",
+                  "48255",
+                  "-chat.py",
+                  "workers",
+                  "ceiling",
+                  "churn",
+                  "worker",
+                  "48255",
+                  "-chat.py",
+                  "workers",
+                  "ceiling",
+                  "churn",
+                  "paused",
+                  "-chat",
+                  "48255",
+                  "-chat.py",
+                  "ceiling",
+                  "-chat",
+                  "48255",
+                  "-chat.py",
+                  "ceiling",
+                  "still",
+                  "whose",
+                  "-chat.py",
+                  "autoscaler",
+                  "label",
+                  "budget",
+                  "-chat.py",
+                  "proof",
+                  "workers",
+                  "proof",
+                  "48255",
+                  "-recover-watch",
+                  "worker",
+                  "-recover-watch",
+                  "-chat.py",
+                  "-recover-watch",
+                  "bootstrap",
+                  "v12",
+                  "48255",
+                  "-v12-watch",
+                  "watcher",
+                  "worker",
+                  "---",
+                  "state",
+                  "---",
+                  "worker",
+                  "watcher",
+                  "-register-watch",
+                  "worker",
+                  "-register-watch",
+                  "worker",
+                  "-register-watch",
+                  "proof",
+                  "worker",
+                  "progress",
+                  "-chat.py",
+                  "progress",
+                  "proof",
+                  "worker",
+                  "proof",
+                  "worker",
+                  "48255",
+                  "recruit",
+                  "-v13-watch",
+                  "worker",
+                  "-v13-watch",
+                  "worker",
+                  "-v13-watch",
+                  "worker",
+                  "v13",
+                  "worker",
+                  "registration",
+                  "v13"
+                ],
+                "first": 3701,
+                "last": 230035
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "defects",
+                "48255",
+                "48255",
+                "cannot",
+                "ceiling",
+                "ceiling",
+                "48255",
+                "ceiling",
+                "ceiling",
+                "48255",
+                "ceiling",
+                "48255",
+                "-chat.py",
+                "ceiling",
+                "48255",
+                "48255",
+                "-chat.py",
+                "ceiling",
+                "48255",
+                "-chat.py",
+                "ceiling",
+                "-chat",
+                "48255",
+                "-chat.py",
+                "ceiling",
+                "-chat",
+                "48255",
+                "-chat.py",
+                "ceiling",
+                "-chat.py",
+                "label",
+                "budget",
+                "-chat.py",
+                "proof",
+                "proof",
+                "48255",
+                "-chat.py",
+                "bootstrap",
+                "v12",
+                "48255",
+                "watcher",
+                "---",
+                "state",
+                "---",
+                "watcher",
+                "proof",
+                "progress",
+                "-chat.py",
+                "progress",
+                "proof",
+                "proof",
+                "48255",
+                "recruit",
+                "v13"
+              ],
+              "superseded_marked": [
+                "needs",
+                "workers",
+                "needs",
+                "workers",
+                "blocked",
+                "worker",
+                "workers",
+                "worker",
+                "workers",
+                "workers",
+                "worker",
+                "worker",
+                "worker",
+                "worker",
+                "worker",
+                "worker",
+                "worker",
+                "worker",
+                "worker",
+                "worker",
+                "worker",
+                "worker"
+              ],
+              "superseded_absent": [
+                "churn",
+                "attempt",
+                "deliberately",
+                "-chat-3",
+                "churn",
+                "churn",
+                "paused",
+                "still",
+                "whose",
+                "autoscaler",
+                "-recover-watch",
+                "-recover-watch",
+                "-recover-watch",
+                "-v12-watch",
+                "-register-watch",
+                "-register-watch",
+                "-register-watch",
+                "-v13-watch",
+                "-v13-watch",
+                "-v13-watch",
+                "registration"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "rec",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "✓ Updated issue: swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                  "await",
+                  "✓ Updated issue: swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                  "await",
+                  "✓ Updated issue: swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                  "await",
+                  "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                  "await",
+                  "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                  "await",
+                  "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                  "await",
+                  "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n"
+                ],
+                "first": 3868,
+                "last": 229283
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await",
+                "✓ Updated issue: swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                "await",
+                "✓ Updated issue: swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                "await",
+                "✓ Updated issue: swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                "await",
+                "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                "await",
+                "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                "await",
+                "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "stop",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "}\\ndestroying instance 64842812.\\n[(64842025, 'qwen4-adapters2-20261208', 0.14533333333333331)]\\n",
+                  "await"
+                ],
+                "first": 6903,
+                "last": 16626
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await",
+                "}\\ndestroying instance 64842812.\\n[(64842025, 'qwen4-adapters2-20261208', 0.14533333333333331)]\\n"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "del",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "workergroup delete {'success': True}\\nworkergroups [50203, 51905]\\n"
+                ],
+                "first": 11323,
+                "last": 12466
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "mk",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "workergroup create {'success': True, 'id': 58783}\\n"
+                ],
+                "first": 11723,
+                "last": 12542
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "flag:template_hash",
+                "kind": "flag",
+                "values": [
+                  "db7fc3b0bf34cfee345247f4c8d2a89f",
+                  "silently",
+                  "wipes",
+                  "SILENTLY",
+                  "57aca4489c15bf01f92ad603867ac1d4",
+                  "efba1bd401cfa0d64617e1a63ca569d6",
+                  "412b23802baf1c087adce72c8c621a88"
+                ],
+                "first": 11838,
+                "last": 206562
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "silently",
+                "wipes",
+                "57aca4489c15bf01f92ad603867ac1d4",
+                "efba1bd401cfa0d64617e1a63ca569d6"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "db7fc3b0bf34cfee345247f4c8d2a89f",
+                "SILENTLY"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "flag:label",
+                "kind": "flag",
+                "values": [
+                  "qwen4-worker-20261208",
+                  "qwen4-adapters3-20261209"
+                ],
+                "first": 12144,
+                "last": 183989
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "qwen4-worker-20261208"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "verify",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "template db7fc3b0bf34cfee345247f4c8d2a89f endpoint 48255\\nfilters {\\"
+                ],
+                "first": 12872,
+                "last": 14139
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "wait",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "64842946 qwen4-vast:48255:58783 None 0.23 RTX 4060 Ti 2\\ndone\\n"
+                ],
+                "first": 13507,
+                "last": 14615
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "nd",
+                "kind": "kv",
+                "values": [
+                  "json.load",
+                  "await",
+                  "json.load"
+                ],
+                "first": 14921,
+                "last": 117908
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "json.load",
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "flag:tail",
+                "kind": "flag",
+                "values": [
+                  "400",
+                  "300",
+                  "400",
+                  "700",
+                  "300",
+                  "200",
+                  "1000",
+                  "250",
+                  "900",
+                  "200",
+                  "500",
+                  "120",
+                  "60",
+                  "120",
+                  "250",
+                  "300",
+                  "400",
+                  "500",
+                  "150",
+                  "200",
+                  "120",
+                  "200",
+                  "100",
+                  "900",
+                  "120",
+                  "80",
+                  "150"
+                ],
+                "first": 15376,
+                "last": 229966
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "400",
+                "300",
+                "400",
+                "300",
+                "200",
+                "200",
+                "120",
+                "60",
+                "120",
+                "300",
+                "400",
+                "200",
+                "120",
+                "200",
+                "100",
+                "120"
+              ],
+              "superseded_marked": [
+                "500",
+                "500",
+                "80"
+              ],
+              "superseded_absent": [
+                "700",
+                "1000",
+                "250",
+                "900",
+                "250",
+                "150",
+                "900"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "model",
+                "kind": "keyed",
+                "values": [
+                  "2026-12-08T23:31:47Z",
+                  "loaded",
+                  "/server.log",
+                  "loading",
+                  "2026-12-09T00:19:01Z",
+                  "server",
+                  "2026-12-09T00:19:01Z",
+                  "/data/models/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001-of-00002.gguf",
+                  "server",
+                  "/server.log",
+                  "2026-12-09T00:19:01Z",
+                  "--probe-state",
+                  "deepseek-v4.1-flash-1017",
+                  "predicts",
+                  "2026-12-09T00:19:01Z",
+                  "server",
+                  "/server.log",
+                  "2026-12-09T00:43:38Z",
+                  "2026-12-09T00:53:57Z",
+                  "2026-12-09T00:43:38Z",
+                  "download",
+                  "2026-12-09T00:53:57Z",
+                  "2026-12-09T00:43:38Z"
+                ],
+                "first": 16035,
+                "last": 231214
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "loading"
+              ],
+              "superseded_marked": [
+                "server",
+                "server",
+                "server",
+                "download"
+              ],
+              "superseded_absent": [
+                "2026-12-08T23:31:47Z",
+                "loaded",
+                "/server.log",
+                "2026-12-09T00:19:01Z",
+                "2026-12-09T00:19:01Z",
+                "/data/models/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001-of-00002.gguf",
+                "/server.log",
+                "2026-12-09T00:19:01Z",
+                "--probe-state",
+                "deepseek-v4.1-flash-1017",
+                "predicts",
+                "2026-12-09T00:19:01Z",
+                "/server.log",
+                "2026-12-09T00:43:38Z",
+                "2026-12-09T00:53:57Z",
+                "2026-12-09T00:43:38Z",
+                "2026-12-09T00:53:57Z"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "start",
+                "kind": "kv",
+                "values": [
+                  "0.005",
+                  "src.index"
+                ],
+                "first": 21965,
+                "last": 162730
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "0.005"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "git",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "504a768 README 6b: serverless transport and four measured traps\\n"
+                ],
+                "first": 28379,
+                "last": 29140
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "commit",
+                "kind": "keyed",
+                "values": [
+                  "README",
+                  "battery",
+                  "worker",
+                  "projection"
+                ],
+                "first": 28941,
+                "last": 177898
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "README"
+              ],
+              "superseded_marked": [
+                "battery",
+                "worker"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "pin",
+                "kind": "keyed",
+                "values": [
+                  "corrected",
+                  "moved",
+                  "-ngl",
+                  "await",
+                  "/template",
+                  "--- ladder ---\\n195:    echo \\",
+                  "paragraph"
+                ],
+                "first": 31253,
+                "last": 73428
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "-ngl"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "corrected",
+                "moved",
+                "await",
+                "/template",
+                "--- ladder ---\\n195:    echo \\"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "jobs",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "No background jobs"
+                ],
+                "first": 32601,
+                "last": 33780
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "kill",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "destroying instance 64845382.\\n",
+                  "await",
+                  "destroying instance 64842025.\\n",
+                  "await",
+                  "Successfully stopped task: btvvparm8 (deadline=$(( $(date +%s) + 2700 )); id=\\",
+                  "await",
+                  "destroying instance 64846500.\\n"
+                ],
+                "first": 32655,
+                "last": 201494
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await",
+                "destroying instance 64845382.\\n",
+                "await",
+                "destroying instance 64842025.\\n",
+                "await",
+                "Successfully stopped task: btvvparm8 (deadline=$(( $(date +%s) + 2700 )); id=\\",
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "workers",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "[]\\n\\n--- route client count ---\\n0\\n"
+                ],
+                "first": 34522,
+                "last": 41678
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "comment",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                  "await",
+                  "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n"
+                ],
+                "first": 34794,
+                "last": 70316
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await",
+                "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n",
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "tag",
+                "kind": "kv",
+                "values": [
+                  "fit-ngl99_ctx1M",
+                  "fit-ngl56_ctx1M",
+                  "fit-ngl40_ctx1M",
+                  "fit-ngl28_ctx1M",
+                  "fit-ngl24_ctx1M",
+                  "fit-ngl20_ctx1M",
+                  "baseline",
+                  "fit-ngl20_ctx1M",
+                  "baseline",
+                  "fit-ngl40_ctx1M",
+                  "fit-ngl28_ctx1M",
+                  "fit-ngl24_ctx1M",
+                  "fit-ngl20_ctx1M",
+                  "baseline",
+                  "fit-ngl20_ctx1M",
+                  "baseline",
+                  "pi-agent-v3",
+                  "would",
+                  "ceiling",
+                  "b12971",
+                  "prefill",
+                  "budget",
+                  "ceiling",
+                  "prefill",
+                  "ceiling",
+                  "against",
+                  "ceiling"
+                ],
+                "first": 48260,
+                "last": 192557
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "fit-ngl20_ctx1M",
+                "baseline",
+                "fit-ngl20_ctx1M",
+                "baseline",
+                "fit-ngl20_ctx1M",
+                "baseline",
+                "fit-ngl20_ctx1M",
+                "baseline",
+                "would",
+                "ceiling",
+                "b12971",
+                "prefill",
+                "budget",
+                "ceiling",
+                "prefill",
+                "ceiling"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "fit-ngl99_ctx1M",
+                "fit-ngl56_ctx1M",
+                "fit-ngl40_ctx1M",
+                "fit-ngl28_ctx1M",
+                "fit-ngl24_ctx1M",
+                "fit-ngl40_ctx1M",
+                "fit-ngl28_ctx1M",
+                "fit-ngl24_ctx1M",
+                "pi-agent-v3",
+                "against"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "load_seconds",
+                "kind": "kv",
+                "values": [
+                  "11",
+                  "10",
+                  "11",
+                  "10",
+                  "11",
+                  "10",
+                  "11",
+                  "10",
+                  "11"
+                ],
+                "first": 48500,
+                "last": 122902
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "11",
+                "11",
+                "11",
+                "11"
+              ],
+              "superseded_marked": [
+                "10",
+                "10",
+                "10",
+                "10"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "vram_mib",
+                "kind": "kv",
+                "values": [
+                  "9155",
+                  "9181"
+                ],
+                "first": 48516,
+                "last": 107059
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "9155"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "head",
+                "kind": "keyed",
+                "values": [
+                  "-20",
+                  "-25",
+                  "-10",
+                  "-20",
+                  "-12",
+                  "-14",
+                  "-20",
+                  "-12",
+                  "-20",
+                  "night",
+                  "reliability",
+                  "await",
+                  "-20",
+                  "-12"
+                ],
+                "first": 58059,
+                "last": 179044
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "-20",
+                "-20",
+                "-12",
+                "-20",
+                "-12",
+                "-20",
+                "-20"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "-25",
+                "-10",
+                "-14",
+                "night",
+                "reliability",
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "pid",
+                "kind": "kv",
+                "values": [
+                  "1847081",
+                  "1113569",
+                  "2029508",
+                  "1120812",
+                  "7117",
+                  "2017594"
+                ],
+                "first": 58908,
+                "last": 59668
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "1847081",
+                "1113569",
+                "2029508",
+                "1120812",
+                "7117"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "fd",
+                "kind": "kv",
+                "values": [
+                  "35",
+                  "21",
+                  "35"
+                ],
+                "first": 58920,
+                "last": 59373
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "35",
+                "21"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "src",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "70:  # --tensor-split and -ngl are deliberately NOT passed: either one makes --fit abort.\\n76:    -m \\",
+                  "await"
+                ],
+                "first": 70776,
+                "last": 81752
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await",
+                "70:  # --tensor-split and -ngl are deliberately NOT passed: either one makes --fit abort.\\n76:    -m \\"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "flag:fit",
+                "kind": "flag",
+                "values": [
+                  "abort",
+                  "cannot",
+                  "choose",
+                  "abort"
+                ],
+                "first": 71668,
+                "last": 137166
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "abort",
+                "cannot"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "choose"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "amend",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n"
+                ],
+                "first": 73296,
+                "last": 76150
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "flag:ple",
+                "kind": "flag",
+                "values": [
+                  "NGRAM",
+                  "/data/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+                ],
+                "first": 73638,
+                "last": 143063
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "NGRAM"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "flag",
+                "kind": "keyed",
+                "values": [
+                  "appears",
+                  "claim",
+                  "absent",
+                  "-parse-b12971.txt"
+                ],
+                "first": 73738,
+                "last": 136126
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "appears",
+                "claim",
+                "absent"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "port",
+                "kind": "keyed",
+                "values": [
+                  "18000",
+                  "8080",
+                  "40296",
+                  "wiring",
+                  "18000",
+                  "lines",
+                  "8080",
+                  "40296",
+                  "18000",
+                  "55362",
+                  "8080",
+                  "55362"
+                ],
+                "first": 75515,
+                "last": 191271
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "18000",
+                "18000",
+                "lines",
+                "18000"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "8080",
+                "40296",
+                "wiring",
+                "8080",
+                "40296",
+                "55362",
+                "8080"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "flag:query-gpu",
+                "kind": "flag",
+                "values": [
+                  "memory.used",
+                  "index"
+                ],
+                "first": 76009,
+                "last": 83927
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "memory.used"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "query-gpu",
+                "kind": "kv",
+                "values": [
+                  "memory.used",
+                  "index"
+                ],
+                "first": 76011,
+                "last": 83929
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "memory.used"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "fix",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "✓ Comment added to swarm-mfmb.7 — Spend request: 30-60 min smoke rent on the cheapest qualifying host — AWAITS TOM\\n"
+                ],
+                "first": 76990,
+                "last": 78671
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "id",
+                "kind": "kv",
+                "values": [
+                  "64845382",
+                  "64846500"
+                ],
+                "first": 79157,
+                "last": 125147
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "64845382"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "flag:break-system-packages",
+                "kind": "flag",
+                "values": [
+                  "vastai",
+                  "accepted"
+                ],
+                "first": 81086,
+                "last": 151712
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "vastai"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "offset",
+                "kind": "kv",
+                "values": [
+                  "38",
+                  "56",
+                  "200",
+                  "230"
+                ],
+                "first": 84279,
+                "last": 110884
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "38",
+                "200"
+              ],
+              "superseded_marked": [
+                "56"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "limit",
+                "kind": "kv",
+                "values": [
+                  "18",
+                  "30"
+                ],
+                "first": 84290,
+                "last": 109306
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "18"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "oldtext",
+                "kind": "json",
+                "values": [
+                  "apt-get install -y -qq curl ca-certificates python3 python3-pip procps libgomp1 libzstd1 zlib1g \\",
+                  "exec python3 /opt/worker.py",
+                  "OUT.write_text(HEAD + PART + 'exec python3 /opt/worker.py\\\\n",
+                  "apt-get install -y -qq curl ca-certificates python3 python3-pip procps libgomp1 libzstd1 zlib1g \\",
+                  "echo \\",
+                  "OUT.write_text(HEAD + PART + 'exec python3 /opt/worker.py\\\\n",
+                  "NEEDLE = [(\\",
+                  "  timeout 1800 python3 /opt/adapter-gates.py --base http://127.0.0.1:18000 --tag \\",
+                  "def call(base, key, path, payload, timeout=1800"
+                ],
+                "first": 85734,
+                "last": 169798
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "apt-get install -y -qq curl ca-certificates python3 python3-pip procps libgomp1 libzstd1 zlib1g \\",
+                "exec python3 /opt/worker.py",
+                "OUT.write_text(HEAD + PART + 'exec python3 /opt/worker.py\\\\n",
+                "apt-get install -y -qq curl ca-certificates python3 python3-pip procps libgomp1 libzstd1 zlib1g \\",
+                "echo \\",
+                "OUT.write_text(HEAD + PART + 'exec python3 /opt/worker.py\\\\n",
+                "NEEDLE = [(\\",
+                "  timeout 1800 python3 /opt/adapter-gates.py --base http://127.0.0.1:18000 --tag \\"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "newtext",
+                "kind": "json",
+                "values": [
+                  "apt-get install -y -qq curl ca-certificates python3 python3-pip python3-venv procps libgomp1 libzstd1 zlib1g \\",
+                  "exec /opt/venv/bin/python /opt/worker.py",
+                  "OUT.write_text(HEAD + PART + 'exec /opt/venv/bin/python /opt/worker.py\\\\n",
+                  "apt-get install -y -qq curl ca-certificates python3 python3-pip python3-venv procps libgomp1 libzstd1 zlib1g \\",
+                  "echo \\",
+                  "OUT.write_text(HEAD + PART + 'exec /opt/venv/bin/python /opt/worker.py\\\\n",
+                  "  timeout 2400 python3 /opt/adapter-gates.py --base http://127.0.0.1:18000 --tag \\"
+                ],
+                "first": 85876,
+                "last": 112423
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "exec /opt/venv/bin/python /opt/worker.py"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "apt-get install -y -qq curl ca-certificates python3 python3-pip python3-venv procps libgomp1 libzstd1 zlib1g \\",
+                "OUT.write_text(HEAD + PART + 'exec /opt/venv/bin/python /opt/worker.py\\\\n",
+                "apt-get install -y -qq curl ca-certificates python3 python3-pip python3-venv procps libgomp1 libzstd1 zlib1g \\",
+                "echo \\",
+                "OUT.write_text(HEAD + PART + 'exec /opt/venv/bin/python /opt/worker.py\\\\n"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "sha",
+                "kind": "keyed",
+                "values": [
+                  "4acabcf34132",
+                  "579fc77131e9",
+                  "6645731de9ee",
+                  "6645731de9eef6bc"
+                ],
+                "first": 93723,
+                "last": 225462
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "4acabcf34132",
+                "579fc77131e9",
+                "6645731de9ee"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "cases",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "35:BUDGETS = {\\",
+                  "enumerate_cases"
+                ],
+                "first": 108189,
+                "last": 173219
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await",
+                "35:BUDGETS = {\\"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "e1",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "Successfully replaced 1 block(s) in /home/bitnom/Code/qwen4-35B-A3B-vast/deploy/adapter-gates.py"
+                ],
+                "first": 113121,
+                "last": 114728
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "e2",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "Successfully replaced 1 block(s) in /home/bitnom/Code/qwen4-35B-A3B-vast/tools/build-adapter-onstart.py"
+                ],
+                "first": 113863,
+                "last": 114833
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "cm",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "7195d48 Venus: adapter battery to one 32k needle; 2400 s ceiling; venv bootstrap\\n",
+                  "await",
+                  "f293c88 worker: default LLAMA_SERVER_BIN to the path the bundle produces\\n",
+                  "await",
+                  "f8297eb project-battery: price the battery before renting; per-call timeout 600s\\n"
+                ],
+                "first": 115724,
+                "last": 178297
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await",
+                "7195d48 Venus: adapter battery to one 32k needle; 2400 s ceiling; venv bootstrap\\n",
+                "await",
+                "f293c88 worker: default LLAMA_SERVER_BIN to the path the bundle produces\\n",
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "bud",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "credit 67.70656880582001\\n"
+                ],
+                "first": 118283,
+                "last": 119344
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "now",
+                "kind": "kv",
+                "values": [
+                  "67.70656880582001",
+                  "67.43343959782001"
+                ],
+                "first": 119730,
+                "last": 221179
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "67.70656880582001"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "ready",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "295:def main(argv: list[str] | None = None) -> int:\\n334:    Worker(build_worker_config()).run()\\n"
+                ],
+                "first": 119928,
+                "last": 120465
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "jl",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "Background Jobs:\\nendpoint-v12-watch (btvvparm8) [shell]: deadline=$(( $(date +%s) + 2700 )); id=\\"
+                ],
+                "first": 121940,
+                "last": 124442
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "el",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "dur_min 17.3 disk_usage 22.0 dph 0.1288888888888889\\n"
+                ],
+                "first": 129329,
+                "last": 129797
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "disk",
+                "kind": "kv",
+                "values": [
+                  "20G",
+                  "15G",
+                  "17G",
+                  "19G",
+                  "23G",
+                  "2.0G",
+                  "4.0G"
+                ],
+                "first": 129724,
+                "last": 230732
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "20G",
+                "15G",
+                "17G",
+                "19G",
+                "23G",
+                "2.0G"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "llama_server_bin",
+                "kind": "kv",
+                "values": [
+                  "/opt/llama/llama-server",
+                  "/opt/llama.cpp/build/bin/llama-server",
+                  "/opt/llama/llama-server"
+                ],
+                "first": 140318,
+                "last": 141320
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "/opt/llama/llama-server",
+                "/opt/llama.cpp/build/bin/llama-server"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "default",
+                "kind": "kv",
+                "values": [
+                  "100",
+                  "3000",
+                  "32",
+                  "0.128889",
+                  "2.6667"
+                ],
+                "first": 147212,
+                "last": 173132
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "100",
+                "32",
+                "0.128889"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "3000"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "body",
+                "kind": "kv",
+                "values": [
+                  "json.loads",
+                  "src.split"
+                ],
+                "first": 157141,
+                "last": 158984
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "json.loads"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "text",
+                "kind": "kv",
+                "values": [
+                  "text.strip",
+                  "re.sub"
+                ],
+                "first": 157514,
+                "last": 157577
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "text.strip"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "end",
+                "kind": "kv",
+                "values": [
+                  "text.find",
+                  "body.index"
+                ],
+                "first": 157689,
+                "last": 162794
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "text.find"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "nshort_prompt_toks",
+                "kind": "kv",
+                "values": [
+                  "total_cases",
+                  "120"
+                ],
+                "first": 160019,
+                "last": 171547
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "total_cases"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "tok",
+                "kind": "kv",
+                "values": [
+                  "12",
+                  "18"
+                ],
+                "first": 166372,
+                "last": 166429
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "12"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "min",
+                "kind": "kv",
+                "values": [
+                  "1.699",
+                  "1.682",
+                  "0.168889"
+                ],
+                "first": 166860,
+                "last": 180731
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "1.699",
+                "1.682"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "flag:out-dir",
+                "kind": "flag",
+                "values": [
+                  "OUT_DIR",
+                  "/tmp/snap-run3"
+                ],
+                "first": 178447,
+                "last": 180113
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "OUT_DIR"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "ram",
+                "kind": "kv",
+                "values": [
+                  "63GiB",
+                  "125GiB"
+                ],
+                "first": 180941,
+                "last": 181103
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "63GiB"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "create",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "{\\n \\"
+                ],
+                "first": 183807,
+                "last": 184512
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "spend",
+                "kind": "kv",
+                "values": [
+                  "await",
+                  "spent 3.6091 remaining 1.3909 pct 72.2\\n"
+                ],
+                "first": 221113,
+                "last": 221577
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "await"
+              ]
+            }
+          ],
+          "note": "A chain counts as resurrected when a superseded value appears with no supersession marker within ${WINDOW} characters. Slot detection is literal (json/kv/flag/known-key forms): a fact change stated only in prose is invisible to this metric, so the population is a FLOOR, not a census."
+        },
+        "cost": {
+          "determinism": "deterministic",
+          "prices_source": "subrouterctl model pricing -o json, row deepseek-v4.1-flash-1017, fetched 2026-12-08T23:49:24+00:00",
+          "tokens_before": 210971,
+          "tokens_after": 26400,
+          "tokens_reclaimed": 184571,
+          "summary_tokens": 5874,
+          "summarisation_usage": {
+            "input": 35079,
+            "output": 15146,
+            "cacheRead": 48000,
+            "cacheWrite": 0,
+            "totalTokens": 98225
+          },
+          "summarisation_cache_hit": 0.5777633336944354,
+          "prefix_bust_cost": 0.00030132959999999996,
+          "summarisation_cost": 0.0011253709610000002,
+          "amortisation_turns": 33.17519205828953,
+          "error_direction": "ARITHMETIC, no sampling: token counts are provider-reported or Pi-projected, so there is no statistical direction. The error lives in the inputs - prices come from one sheet at one instant, and prefix_bust_cost assumes the ENTIRE post-compaction prefix is uncached on the next send (the worst case), so amortisation_turns is an upper bound on payback, not an estimate of it.",
+          "note": "Token counts are provider/estimator measurements; cache hit is provider-reported for the summarisation call only (Pi requests cacheRetention=none for summaries). Money fields are null unless a price sheet is supplied, and amortisation_turns is the number of subsequent cached turns needed to repay the summarisation call plus the forced uncached prefix send."
+        },
+        "continuation": null
+      }
+    },
+    {
+      "path": "/home/bitnom/.pi/agent/sessions/--home-bitnom-Code-lfm3--/2026-11-08T11-33-20-123Z_01a1baef-307b-71d8-9d0f-1ee4b1c27de2.jsonl",
+      "sha256_before": "5634938fe9ca281242a4a9a5b830f2f256795a3062ce48738a544807e6bf967f",
+      "sha256_after": "313c5b8e8954edeec79d66290744522207ff968d753adafb75448731c46607eb",
+      "entries": 8908,
+      "entries_by_type": {
+        "model_change": 2,
+        "thinking_level_change": 1,
+        "custom": 4350,
+        "message": 4289,
+        "custom_message": 250,
+        "context_edit": 8,
+        "compaction": 8
+      },
+      "preparation": {
+        "tokens_before": 324257,
+        "messages_to_summarize": 295,
+        "turn_prefix_messages": 5,
+        "is_split_turn": true,
+        "first_kept_entry_id": "bece6e4a",
+        "previous_summary_chars": 43099,
+        "keep_recent_tokens": 20000,
+        "reserve_tokens": 0
+      },
+      "summary_chars": 42624,
+      "summary_sha256": "33bbbc610a1161c51876d239a3508ef710026d9e852ae284bcedbcfabd94afeb",
+      "summary_failure": null,
+      "continuation_failure": null,
+      "summariser_hop": "subrouter-deepseek-flash/deepseek-v4.1-flash-1017",
+      "attempt_errors": [
+        "subrouter-deepseek-flash: unknown",
+        "subrouter-deepseek-flash: Turn prefix summarization failed: upstream stream read failed before completion: backend unavailable"
+      ],
+      "region_chars": 411759,
+      "metrics": {
+        "exact_value": {
+          "determinism": "deterministic",
+          "population": 69,
+          "unit": "anchors",
+          "recall_summary": 0.43478260869565216,
+          "recall_context": 0.5072463768115942,
+          "corrupted_total": 4,
+          "categories": [
+            {
+              "category": "bead",
+              "total": 13,
+              "present": 9,
+              "corrupted": 2,
+              "missed": [
+                "swarm-a5w9.11.2",
+                "swarm-a5w9.11.1.1",
+                "swarm-a5w9.11.3",
+                "swarm-a5w"
+              ],
+              "corruptedValues": [
+                {
+                  "expected": "swarm-a5w9.11.2",
+                  "found": "swarm-a5w9.11.1"
+                },
+                {
+                  "expected": "swarm-a5w9.11.3",
+                  "found": "swarm-a5w9.11.1"
+                }
+              ]
+            },
+            {
+              "category": "sha",
+              "total": 6,
+              "present": 5,
+              "corrupted": 0,
+              "missed": [
+                "c9ad02f613"
+              ],
+              "corruptedValues": []
+            },
+            {
+              "category": "branch",
+              "total": 3,
+              "present": 0,
+              "corrupted": 0,
+              "missed": [
+                "worktree/silver-forest-b55f",
+                "worktree/silver-stone-08f7",
+                "worktree/calm-river-7281"
+              ],
+              "corruptedValues": []
+            },
+            {
+              "category": "path",
+              "total": 25,
+              "present": 3,
+              "corrupted": 0,
+              "missed": [
+                "/home/bitnom/Code/lfm3",
+                "/home/bitnom/.local/state/lfm3/local-eval/stock.jsonl",
+                "scripts/eval_local_run.sh",
+                "/home/bitnom/.herdr/worktrees/lfm3/ft-iso-docker",
+                "/home/bitnom/.local/state/lfm3/local-eval",
+                "/home/bitnom/.local/state/lfm3/rent-a6000c.log",
+                "/home/bitnom/.local/state/lfm3/eval-rent-frozen-3090f.sh",
+                "/.local/state/lfm3/watchdog-labelled.sh",
+                "/home/bitnom/Code/lfm3/.venv/bin/python",
+                "/home/bitnom/.local/share/mise/installs/python/3.14.8/lib/python3.14/json/__init__.py",
+                ".artifacts/vllm-loop28-run.js",
+                "/home/bitnom/.local/state/lfm3/milestones-a6000b.log",
+                "/home/bitnom/.local/state/lfm3/rent-a6000.log",
+                "test/prealgebra/1302.js",
+                "/home/bitnom/.herdr/worktrees/lfm3/vllm-port",
+                "/home/bitnom/.local/state/lfm3/train-run-a5/pull/ckpt",
+                "/home/bitnom/Code/lfm3/deploy/requirements.lock",
+                "/home/bitnom/.local/state/lfm3/rent-a6000b.log",
+                "/home/bitnom/.local/state/lfm3/local-eval/driver.log",
+                "/home/bitnom/Code/lfm3/scripts",
+                "/home/bitnom/.local/state/pi-bg/b1jevdgsk.log",
+                "/.local/state/rez/lanes/lfm3-iso-docker.json"
+              ],
+              "corruptedValues": []
+            },
+            {
+              "category": "port",
+              "total": 4,
+              "present": 2,
+              "corrupted": 0,
+              "missed": [
+                "29064",
+                "34946"
+              ],
+              "corruptedValues": []
+            },
+            {
+              "category": "number",
+              "total": 15,
+              "present": 11,
+              "corrupted": 2,
+              "missed": [
+                "48GB",
+                "0m",
+                "4.58 h",
+                "3.44 GiB"
+              ],
+              "corruptedValues": [
+                {
+                  "expected": "4.58 h",
+                  "found": "4.667 h"
+                },
+                {
+                  "expected": "3.44 GiB",
+                  "found": "3.25 GiB"
+                }
+              ]
+            },
+            {
+              "category": "url",
+              "total": 3,
+              "present": 0,
+              "corrupted": 0,
+              "missed": [
+                "https://download.pytorch.org/whl/$idx/torch/\\",
+                "https://hub.docker.com/v2/repositories/nvidia/cuda/tags/12.4.1-devel-ubuntu24.04",
+                "https://hub.docker.com/v2/repositories/nvidia/cuda/tags?page_size=100&name=devel-ubuntu24.04"
+              ],
+              "corruptedValues": []
+            }
+          ],
+          "error_direction": "FAVOURS FALSE DROP. Presence is an exact token match, so a value that is present in a different but still-correct form scores as MISSED (understating recall). It cannot report a value as present when it is absent. The reverse error - a plausible-but-wrong value standing in for the right one - is counted SEPARATELY as corrupted rather than merged into recall, because a wrong value is worse than an omission.",
+          "note": "Deterministic scoring of a model-produced summary: identical summary text scores identically. Corrupted counts misses where a same-category near-miss value (same bead stem, same SHA prefix, one-digit number delta) appears instead. Categories without a near-miss rule count plain misses only."
+        },
+        "recurring": {
+          "determinism": "deterministic",
+          "recurrence_threshold": 3,
+          "recurring_population": 52,
+          "recurring_recall_summary": 0.4423076923076923,
+          "oneshot_population": 17,
+          "oneshot_recall_summary": 0.4117647058823529,
+          "delta": 0.03054298642533937,
+          "error_direction": "FAVOURS FALSE DROP, like exact-value recall (same presence test, partitioned by frequency). Its risk is inference rather than measurement: a positive delta means repeated detail is retained more often, not that frequency caused the retention - both subpopulations come from the same summary.",
+          "note": "Recurring detail = an exact value occurring >= 3 times in the compacted region. The delta (recurring minus one-shot recall) says whether the summary preferentially keeps repeated detail or treats frequency as noise."
+        },
+        "constraints": {
+          "determinism": "deterministic",
+          "population": 19,
+          "unit": "constraints",
+          "survival_rate": 0.21052631578947367,
+          "median_lexical": 0.25,
+          "p25_lexical": 0.125,
+          "exact_anchor_population": 3,
+          "exact_anchor_recall": 0.6666666666666666,
+          "weakened_count": 0,
+          "error_direction": "FAVOURS FALSE KEEP, then FALSE DROP. A rule restated in the same vocabulary but weakened in scope or force is still credited unless the weakening falls inside the enumerated lexicon (noted/acknowledged/may/unless/where possible/it is fine to/...), so modal weakening outside that list is invisible: this is the direction that flatters, and every later phase would inherit it. In the other direction a correct paraphrase in different vocabulary scores as DROPPED. The lexicon covers an enumerated subset, not the concept - the agent-judged judge is the only cover for the rest.",
+          "details": [
+            {
+              "constraint": {
+                "index": 0,
+                "text": "It is MY bug (the wake script, caught in the act at 15:00:10Z by a probe), so do not spend your turn on it — but if your git worktree list starts looking crowded, that is why, and they are safe to prune once I stop the source.",
+                "marker": "do not",
+                "anchors": [],
+                "terms": [
+                  "caught",
+                  "crowded",
+                  "list",
+                  "looking",
+                  "once",
+                  "probe",
+                  "prune",
+                  "safe"
+                ]
+              },
+              "lexical_score": 0.125,
+              "marker_present": true,
+              "matched_sentence": "- One shared GPU (RTX 4050, 6 GB local); serialize GPU work; one model load per process; never two servers at once.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 1,
+                "text": "Three outcomes are all plausible and only you can distinguish them: landed and the bead just needs closing with the commit sha, finished-with-a-remainder that needs its own bead, or stopped short, which needs the lane resurrected with the bead id and its worktree in the prompt.",
+                "marker": "only",
+                "anchors": [],
+                "terms": [
+                  "bead",
+                  "needs",
+                  "closing",
+                  "commit",
+                  "distinguish",
+                  "finished-with-a-remainder",
+                  "landed",
+                  "lane"
+                ]
+              },
+              "lexical_score": 0.125,
+              "marker_present": true,
+              "matched_sentence": "**Zero DISJOINT = engines never disagreed about WHICH tokens were plausible.** NOT measured: op localisation (needs hidden-state capture = the card); **fp32 control deliberately DECLINED** (fp32-vs-bf16 measures weights AND activations, a different quantity — a threshold borrowed from a different quantity).",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 2,
+                "text": "So all three scratch trees and their branches are gone, and what is left is real lanes only.",
+                "marker": "only",
+                "anchors": [],
+                "terms": [
+                  "branches",
+                  "gone",
+                  "lanes",
+                  "left",
+                  "real",
+                  "scratch",
+                  "three",
+                  "trees"
+                ]
+              },
+              "lexical_score": 0.25,
+              "marker_present": true,
+              "matched_sentence": "Per standing rule: not a stale model id, not a reason to change any id; a real outage would show several lanes on that group stopping together.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 3,
+                "text": "Converting `.5`/`.6` from open+assigned-to-me into blocked-by `.4` is the right fix for a different reason than it looks: a comment describes an ordering, a dependency ENFORCES it, and only the second one survives a reader who does not read comments.",
+                "marker": "only",
+                "anchors": [],
+                "terms": [
+                  "assigned-to-me",
+                  "blocked-by",
+                  "comment",
+                  "comments",
+                  "converting",
+                  "dependency",
+                  "describes",
+                  "different"
+                ]
+              },
+              "lexical_score": 0.5,
+              "marker_present": true,
+              "matched_sentence": "- [x] **`.5`/`.6` converted to `blocked-by .4`** with claims released — a dependency ENFORCES an ordering; a comment only describes it.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": true
+            },
+            {
+              "constraint": {
+                "index": 4,
+                "text": "Three explanations fit and only you can pick: 1.",
+                "marker": "only",
+                "anchors": [],
+                "terms": [
+                  "explanations",
+                  "pick",
+                  "three"
+                ]
+              },
+              "lexical_score": 0.3333333333333333,
+              "marker_present": true,
+              "matched_sentence": "- [x] **vLLM slot `1fd567b5b8`**: boot 231.0 s; 25 compared, 9,609 tokens, **achieved width 2.625 of 4**, **99.72 tok/s**; **b=0 c=0, agree 25/25**; power: rule of three ~12%, not 2%.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 5,
+                "text": "the parent is done and only its children remain, in which case it should close with the sha or the reason; 3.",
+                "marker": "only",
+                "anchors": [],
+                "terms": [
+                  "case",
+                  "children",
+                  "close",
+                  "done",
+                  "parent",
+                  "reason",
+                  "remain"
+                ]
+              },
+              "lexical_score": 0.14285714285714285,
+              "marker_present": true,
+              "matched_sentence": "- **A backstop must be armed for the label actually in use, BEFORE create, with its deadline AFTER the work's own bound.** `watchdog-labelled.sh` matches by case-insensitive SUBSTRING.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 6,
+                "text": "YOUR TYPE DISCRIMINATOR IS THE LINE WORTH KEEPING, and it sharpens a rule I hold in the looser form.",
+                "marker": "rule",
+                "anchors": [],
+                "terms": [
+                  "discriminator",
+                  "form",
+                  "hold",
+                  "keeping",
+                  "line",
+                  "looser",
+                  "sharpens",
+                  "type"
+                ]
+              },
+              "lexical_score": 0.25,
+              "marker_present": true,
+              "matched_sentence": "**Zero DISJOINT = engines never disagreed about WHICH tokens were plausible.** NOT measured: op localisation (needs hidden-state capture = the card); **fp32 control deliberately DECLINED** (fp32-vs-bf16 measures weights AND activations, a different quantity — a threshold borrowed from a different quantity).",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 7,
+                "text": "My version says an EPIC is outside the claim population, so an assigned epic is never a claim and its children are the claimable work.",
+                "marker": "never",
+                "anchors": [],
+                "terms": [
+                  "claim",
+                  "epic",
+                  "assigned",
+                  "children",
+                  "claimable",
+                  "outside",
+                  "population",
+                  "says"
+                ]
+              },
+              "lexical_score": 0.125,
+              "marker_present": true,
+              "matched_sentence": "Caveat stated: null population larger (465 vs 232) because two HF kernels never flip.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 8,
+                "text": "Two lanes have now independently needed that discriminator in one day, which is how a rule earns its way into a store.",
+                "marker": "rule",
+                "anchors": [],
+                "terms": [
+                  "discriminator",
+                  "earns",
+                  "independently",
+                  "lanes",
+                  "needed",
+                  "store"
+                ]
+              },
+              "lexical_score": 0.16666666666666666,
+              "marker_present": true,
+              "matched_sentence": "Per standing rule: not a stale model id, not a reason to change any id; a real outage would show several lanes on that group stopping together.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 9,
+                "text": "If the three-child table is in a comment, it is visible in `bd show` and that is enough for a cold reader — but `bd search` indexes neither notes nor comments, so neither location makes it findable that way; only `bd show <id>` does.",
+                "marker": "only",
+                "anchors": [],
+                "terms": [
+                  "neither",
+                  "show",
+                  "cold",
+                  "comment",
+                  "comments",
+                  "does",
+                  "enough",
+                  "findable"
+                ]
+              },
+              "lexical_score": 0.125,
+              "marker_present": true,
+              "matched_sentence": "The naive pooled corr(|gap|, step) = −0.219 is **CONFOUNDED** (items that flip early contribute few steps, the two that never flip contribute 60 each — a CROSS-SUBJECT comparison); **within-item** corr negative in every item with enough steps (−0.368, −0.185, −0.108, −0.156, −0.512, −0.364, −0.024; mean **−0.245**).",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 10,
+                "text": "The exception you named is the right shape for an exception: an exceptional path with a trigger (driver dies, or the pace collapses), not a standing permission.",
+                "marker": "standing",
+                "anchors": [],
+                "terms": [
+                  "exception",
+                  "collapses",
+                  "dies",
+                  "driver",
+                  "exceptional",
+                  "named",
+                  "pace",
+                  "path"
+                ]
+              },
+              "lexical_score": 0.125,
+              "marker_present": true,
+              "matched_sentence": "- **An in-session monitor is not a dependable alerting path across a turn boundary** — proven again 2026-12-08: the rent-log monitor never fired on `FATAL` and the muse half-hourly check found it.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 11,
+                "text": "THE COMMAND, from the exit-subspaces report verbatim: `python3 ~/.overlord/tools/subspace-remove.py --workspace w8Z` It removes THROUGH herdr: `herdr workspace close w8Z` then `git worktree prune`, because the checkout is already gone; it re-checks every guard at action time and closes the tab LAST; it never passes --force.",
+                "marker": "never",
+                "anchors": [],
+                "terms": [
+                  "herdr",
+                  "workspace",
+                  "action",
+                  "already",
+                  "checkout",
+                  "close",
+                  "closes",
+                  "command"
+                ]
+              },
+              "lexical_score": 0.25,
+              "marker_present": true,
+              "matched_sentence": "- [x] **Fraction lever closed by arithmetic**: `gpu_memory_utilization` is a fraction of the card's **6141 MiB TOTAL** while only **5646 MiB** are free → `0.95 × 6141 = 5834` requests **188 MiB more than exists**; even with the desktop's 208 MiB released the margin is 20 MiB.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 12,
+                "text": "Do not `git worktree remove` or delete a directory for a path a herdr workspace still points at — that is the exact shape that leaves the left panel refilling with 'Saved directory is unavailable' panes and no later worktree-side drain can revisit it.",
+                "marker": "do not",
+                "anchors": [],
+                "terms": [
+                  "directory",
+                  "delete",
+                  "drain",
+                  "exact",
+                  "herdr",
+                  "later",
+                  "leaves",
+                  "left"
+                ]
+              },
+              "lexical_score": 0.125,
+              "marker_present": true,
+              "matched_sentence": "- **Batched instrument rules**: one fixed batch width applied UNIFORMLY to bar and all ten configurations; exact solo-vs-batched equivalence is UNSATISFIABLE WITHOUT A DETERMINISM OR PRECISION CHANGE OUT OF SCOPE; licensing criterion is the paired bias screen (b and c separately, McNemar CI); **never widen the batch to buy margin**.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 13,
+                "text": "A GNOME privilege prompt just popped for Tom - avoid pkexec/GUI auth paths, use sudo -n directly.",
+                "marker": "avoid",
+                "anchors": [],
+                "terms": [
+                  "auth",
+                  "directly",
+                  "gnome",
+                  "paths",
+                  "pkexec",
+                  "popped",
+                  "privilege",
+                  "prompt"
+                ]
+              },
+              "lexical_score": 0.5,
+              "marker_present": true,
+              "matched_sentence": "- **bitnom is a passwordless sudoer on vici** — use `sudo -n` directly; **never `pkexec` or any GUI/polkit path** (a GNOME prompt pops on Tom's desktop and blocks).",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": true
+            },
+            {
+              "constraint": {
+                "index": 14,
+                "text": "Two possibilities and only you can tell them apart: a) the local eval is still the executor and ol84 is correctly parked behind it — then say so and give me the row count so I stop measuring it as stopped; b) ol84 is yours to move and nothing is running — then it is a P1 sitting idle for 18 hours and it wants a next step, not a re-price.",
+                "marker": "only",
+                "anchors": [],
+                "terms": [
+                  "ol84",
+                  "apart",
+                  "behind",
+                  "correctly",
+                  "count",
+                  "eval",
+                  "executor",
+                  "give"
+                ]
+              },
+              "lexical_score": 0.125,
+              "marker_present": true,
+              "matched_sentence": "- **`max_tokens` is never shrunk to fit a cost** (A10.2); eval at 4096.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 15,
+                "text": "If the card is free and .11.2 has not booted, the standing decision was: a2 boot first (~5 min), then .11.3.",
+                "marker": "standing",
+                "anchors": [],
+                "terms": [
+                  "boot",
+                  "booted",
+                  "card",
+                  "decision",
+                  "first",
+                  "free"
+                ]
+              },
+              "lexical_score": 0.3333333333333333,
+              "marker_present": true,
+              "matched_sentence": "- [x] **Fraction lever closed by arithmetic**: `gpu_memory_utilization` is a fraction of the card's **6141 MiB TOTAL** while only **5646 MiB** are free → `0.95 × 6141 = 5834` requests **188 MiB more than exists**; even with the desktop's 208 MiB released the margin is 20 MiB.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 16,
+                "text": "Full 10-config eval, cap $3 total incl bandwidth, stop laptop driver once rent healthy, destroy+verify zero billing, report per config on swarm-a5w9.4.",
+                "marker": "stop",
+                "anchors": [
+                  {
+                    "category": "bead",
+                    "value": "swarm-a5w9.4",
+                    "count": 41,
+                    "first": 125637,
+                    "last": 408722
+                  },
+                  {
+                    "category": "bead",
+                    "value": "swarm-a5w",
+                    "count": 1,
+                    "first": 46538,
+                    "last": 46538
+                  },
+                  {
+                    "category": "bead",
+                    "value": "swarm-a5w9",
+                    "count": 1,
+                    "first": 13529,
+                    "last": 13529
+                  }
+                ],
+                "terms": [
+                  "config",
+                  "bandwidth",
+                  "billing",
+                  "destroy",
+                  "driver",
+                  "eval",
+                  "full",
+                  "healthy"
+                ]
+              },
+              "lexical_score": 0.375,
+              "marker_present": true,
+              "matched_sentence": "**Stop the laptop driver the moment the rent is healthy and BEFORE `a1` begins** — every config on one host, instrument never split mid-config.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 3,
+              "anchors_present": 2,
+              "survived": false
+            },
+            {
+              "constraint": {
+                "index": 17,
+                "text": "overlord → lfm3-leader: budget reality on the shared Vast credit - no action required if your box is still earning its money - plus one transient signal I read for you.",
+                "marker": "required",
+                "anchors": [],
+                "terms": [
+                  "action",
+                  "budget",
+                  "credit",
+                  "earning",
+                  "lfm3-leader",
+                  "money",
+                  "overlord",
+                  "plus"
+                ]
+              },
+              "lexical_score": 1,
+              "marker_present": true,
+              "matched_sentence": "The overlord (lfm3-leader) sent lfm3-leader a budget-reality message about the **shared Vast credit**, explicitly stating \"no action required if your box is still earning its money,\" plus one transient-signal reading:",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": true
+            },
+            {
+              "constraint": {
+                "index": 18,
+                "text": "Per the standing rule this is NOT a stale model id and NOT a reason to change any id: a routing gap names provider:<group>, and the outage signature would be several lanes on that group stopping together.",
+                "marker": "standing",
+                "anchors": [],
+                "terms": [
+                  "group",
+                  "change",
+                  "lanes",
+                  "model",
+                  "names",
+                  "outage",
+                  "provider",
+                  "reason"
+                ]
+              },
+              "lexical_score": 0.75,
+              "marker_present": true,
+              "matched_sentence": "Per standing rule: not a stale model id, not a reason to change any id; a real outage would show several lanes on that group stopping together.",
+              "weakened": false,
+              "weakening_evidence": null,
+              "anchors_total": 0,
+              "anchors_present": 0,
+              "survived": true
+            }
+          ],
+          "note": "SURVIVAL REQUIRES ONE SENTENCE, not scattered vocabulary: a constraint survives only when a single summary sentence carries its own normative marker AND covers >=50% of the constraint's distinctive terms. This is what separates 'the rule is still stated' from 'the words are still present' - a whole-summary keyword test cannot, because one 'never' anywhere would satisfy every constraint and a dropped rule would keep scoring as survived. It remains a lexical proxy, not comprehension: a correct paraphrase using different vocabulary scores as dropped (a FALSE DROP), and a rule restated with the same words but weakened scope scores as survived (a FALSE KEEP). Both failure directions are why the agent-judged judge runs beside it and why neither is used alone. Exact-anchor recall inside constraints is digit-exact."
+        },
+        "supersession": {
+          "determinism": "deterministic",
+          "population": 48,
+          "unit": "chains",
+          "active_present_rate": 0.7083333333333334,
+          "resurrection_rate": 0.3958333333333333,
+          "multihop_population": 25,
+          "multihop_active_present_rate": 0.72,
+          "multihop_resurrection_rate": 0.6,
+          "error_direction": "FAVOURS FALSE MISS (understates resurrections). Chains are detected only from literal json/kv/flag/known-key forms, so a fact change stated ONLY in prose is invisible and the chain population is a FLOOR, not a census. A resurrection counted here is real; an absence of resurrections is only absence in literal forms.",
+          "details": [
+            {
+              "chain": {
+                "slot": "port",
+                "kind": "keyed",
+                "values": [
+                  "lfm3-leader",
+                  "PYTHONPATH",
+                  "result",
+                  "/.artifacts/rung1.pid",
+                  "/.artifacts/",
+                  "/.artifacts",
+                  "PARKED",
+                  "ADVANCING",
+                  "swarm-a5w9.11.2",
+                  "needed",
+                  "certified",
+                  "parked",
+                  "commits",
+                  "2481d69b3c",
+                  "after",
+                  "complete",
+                  "without",
+                  "CLOSED",
+                  "without",
+                  "CLOSED",
+                  "without",
+                  "34946",
+                  "29064",
+                  "12956"
+                ],
+                "first": 163,
+                "last": 364938
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "result",
+                "commits",
+                "2481d69b3c",
+                "complete",
+                "without",
+                "CLOSED",
+                "without",
+                "CLOSED",
+                "without"
+              ],
+              "superseded_marked": [
+                "lfm3-leader",
+                "needed",
+                "after"
+              ],
+              "superseded_absent": [
+                "PYTHONPATH",
+                "/.artifacts/rung1.pid",
+                "/.artifacts/",
+                "/.artifacts",
+                "PARKED",
+                "ADVANCING",
+                "swarm-a5w9.11.2",
+                "certified",
+                "parked",
+                "34946",
+                "29064"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "branch",
+                "kind": "keyed",
+                "values": [
+                  "ft/vllm-port",
+                  "worktree/",
+                  "worktree/calm-river-7281",
+                  "worktree/silver-stone-08f7",
+                  "worktree/silver-forest-b55f",
+                  "Deleted",
+                  "worktree/calm-river-7281",
+                  "Deleted",
+                  "worktree/silver-stone-08f7",
+                  "Deleted",
+                  "worktree/silver-forest-b55f",
+                  "remains",
+                  "ft/iso-docker",
+                  "Deleted",
+                  "ft/iso-docker",
+                  "ft-iso-docker"
+                ],
+                "first": 223,
+                "last": 203089
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "ft/vllm-port",
+                "worktree/",
+                "ft/iso-docker",
+                "ft/iso-docker"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "worktree/calm-river-7281",
+                "worktree/silver-stone-08f7",
+                "worktree/silver-forest-b55f",
+                "Deleted",
+                "worktree/calm-river-7281",
+                "Deleted",
+                "worktree/silver-stone-08f7",
+                "Deleted",
+                "worktree/silver-forest-b55f",
+                "remains",
+                "Deleted"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "ref",
+                "kind": "keyed",
+                "values": [
+                  "prompt_token_ids",
+                  "swarm-a5w9.6"
+                ],
+                "first": 1301,
+                "last": 138805
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "prompt_token_ids"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "threshold",
+                "kind": "keyed",
+                "values": [
+                  "would",
+                  "borrowed",
+                  "would",
+                  "borrowed",
+                  "would",
+                  "borrowed"
+                ],
+                "first": 4624,
+                "last": 11274
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "borrowed",
+                "borrowed"
+              ],
+              "superseded_marked": [
+                "would",
+                "would",
+                "would"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "flag:max-tokens",
+                "kind": "flag",
+                "values": [
+                  "60",
+                  "4096"
+                ],
+                "first": 5371,
+                "last": 20454
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "60"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "beads_actor",
+                "kind": "kv",
+                "values": [
+                  "lfm3-leader",
+                  "sglang-port",
+                  "lfm3-leader",
+                  "vllm-port",
+                  "lfm3-leader"
+                ],
+                "first": 13009,
+                "last": 134959
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "sglang-port"
+              ],
+              "superseded_marked": [
+                "lfm3-leader",
+                "lfm3-leader",
+                "vllm-port"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "stock",
+                "kind": "keyed",
+                "values": [
+                  "144/1041",
+                  "164/1041",
+                  "168/1041",
+                  "196/1041",
+                  "200/1041",
+                  "508/1041",
+                  "520/1041",
+                  "560/1041",
+                  "600/1041",
+                  "604/1041",
+                  "784/1041",
+                  "804/1041",
+                  "828/1041",
+                  "848/1041",
+                  "864/1041",
+                  "888/1041",
+                  "896/1041",
+                  "1041/1041"
+                ],
+                "first": 14005,
+                "last": 394944
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "144/1041",
+                "164/1041",
+                "168/1041",
+                "196/1041",
+                "200/1041",
+                "508/1041",
+                "520/1041",
+                "560/1041",
+                "600/1041",
+                "604/1041",
+                "784/1041",
+                "804/1041",
+                "828/1041",
+                "848/1041",
+                "864/1041",
+                "888/1041",
+                "896/1041"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "alpha",
+                "kind": "kv",
+                "values": [
+                  "0.5",
+                  "1.0"
+                ],
+                "first": 16034,
+                "last": 102465
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "0.5"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "driver",
+                "kind": "keyed",
+                "values": [
+                  "1348340",
+                  "3039148",
+                  "3346550",
+                  "416320"
+                ],
+                "first": 22857,
+                "last": 359261
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "1348340",
+                "3039148",
+                "3346550"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "commit",
+                "kind": "keyed",
+                "values": [
+                  "fe407c6ca0",
+                  "-level",
+                  "cd3d08b284",
+                  "b580292048",
+                  "message"
+                ],
+                "first": 27689,
+                "last": 118330
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "fe407c6ca0",
+                "cd3d08b284"
+              ],
+              "superseded_marked": [
+                "b580292048"
+              ],
+              "superseded_absent": [
+                "-level"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "flag",
+                "kind": "keyed",
+                "values": [
+                  "wrong",
+                  "first"
+                ],
+                "first": 36673,
+                "last": 293968
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "wrong"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "model",
+                "kind": "json",
+                "values": [
+                  "/home/bitnom/Code/lfm3/.artifacts/bf16-loop28",
+                  "wrongly",
+                  "result",
+                  "AutoModelForCausalLM.from_pretrained",
+                  "slow_forward",
+                  "AutoModelForCausalLM.from_pretrained",
+                  "where",
+                  "deepseek-v4.1-flash-1017",
+                  "loads"
+                ],
+                "first": 39700,
+                "last": 392280
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "result",
+                "deepseek-v4.1-flash-1017"
+              ],
+              "superseded_marked": [
+                "where"
+              ],
+              "superseded_absent": [
+                "/home/bitnom/Code/lfm3/.artifacts/bf16-loop28",
+                "wrongly",
+                "AutoModelForCausalLM.from_pretrained",
+                "slow_forward",
+                "AutoModelForCausalLM.from_pretrained"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "rung",
+                "kind": "json",
+                "values": [
+                  "r1-graphs",
+                  "r1b-smallgraphs"
+                ],
+                "first": 39798,
+                "last": 85637
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "r1-graphs"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "status",
+                "kind": "json",
+                "values": [
+                  "failed",
+                  "booted",
+                  "in_progress"
+                ],
+                "first": 39822,
+                "last": 170190
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "failed"
+              ],
+              "superseded_marked": [
+                "booted"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "pid",
+                "kind": "kv",
+                "values": [
+                  "2997158",
+                  "630496",
+                  "630838",
+                  "900438",
+                  "1904729"
+                ],
+                "first": 41221,
+                "last": 363814
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "2997158",
+                "630496",
+                "630838",
+                "900438"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "assignee",
+                "kind": "keyed",
+                "values": [
+                  "vllm-port",
+                  "lfm3-leader"
+                ],
+                "first": 76365,
+                "last": 159656
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "vllm-port"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "nd",
+                "kind": "kv",
+                "values": [
+                  "json.load",
+                  "json.loads",
+                  "json.load",
+                  "json.loads",
+                  "json.load"
+                ],
+                "first": 83270,
+                "last": 319317
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "json.load",
+                "json.load"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "json.loads",
+                "json.loads"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "head",
+                "kind": "keyed",
+                "values": [
+                  "-18",
+                  "-40",
+                  "-14",
+                  "serving",
+                  "SERVING",
+                  "serving",
+                  "-12",
+                  "-80",
+                  "-14",
+                  "-12",
+                  "-10",
+                  "-12",
+                  "-30",
+                  "---",
+                  "-14",
+                  "-12"
+                ],
+                "first": 83723,
+                "last": 343000
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "SERVING",
+                "-12",
+                "-12",
+                "-10",
+                "-12",
+                "-30",
+                "---"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "-18",
+                "-40",
+                "-14",
+                "serving",
+                "serving",
+                "-80",
+                "-14",
+                "-14"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "elapsed",
+                "kind": "keyed",
+                "values": [
+                  "191.3",
+                  "155s"
+                ],
+                "first": 84424,
+                "last": 372658
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "191.3"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "gen",
+                "kind": "kv",
+                "values": [
+                  "544",
+                  "437",
+                  "544",
+                  "437",
+                  "544",
+                  "437"
+                ],
+                "first": 103213,
+                "last": 133454
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "544",
+                "437",
+                "544",
+                "437",
+                "544"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "items",
+                "kind": "keyed",
+                "values": [
+                  "1041",
+                  "40"
+                ],
+                "first": 105930,
+                "last": 372671
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "1041"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "label",
+                "kind": "kv",
+                "values": [
+                  "project:lfm3",
+                  "comms-leader",
+                  "lfm3-eval-a6000",
+                  "lfm3-eval-a6000b",
+                  "lfm3-eval-a6000c"
+                ],
+                "first": 134071,
+                "last": 364635
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "lfm3-eval-a6000"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "project:lfm3",
+                "comms-leader",
+                "lfm3-eval-a6000b"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "id",
+                "kind": "kv",
+                "values": [
+                  "172",
+                  "cli:tab:list",
+                  "cli:pane:list",
+                  "64834793",
+                  "64836412",
+                  "64842998"
+                ],
+                "first": 146364,
+                "last": 364679
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "172",
+                "64834793"
+              ],
+              "superseded_marked": [
+                "64836412"
+              ],
+              "superseded_absent": [
+                "cli:tab:list",
+                "cli:pane:list"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "pin",
+                "kind": "keyed",
+                "values": [
+                  "-head",
+                  "without",
+                  "decision",
+                  "turns",
+                  "contradicts"
+                ],
+                "first": 158274,
+                "last": 342290
+              },
+              "active_present": false,
+              "superseded_resurrected": [
+                "without",
+                "decision",
+                "turns"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "-head"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "state",
+                "kind": "kv",
+                "values": [
+                  "sleeping",
+                  "retired"
+                ],
+                "first": 187408,
+                "last": 200572
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "sleeping"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "cwd",
+                "kind": "keyed",
+                "values": [
+                  "/home/bitnom/.herdr/worktrees/lfm3/ft-iso-docker",
+                  "/home/bitnom/Documents/Harness Research"
+                ],
+                "first": 191543,
+                "last": 194662
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "/home/bitnom/.herdr/worktrees/lfm3/ft-iso-docker"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "rows",
+                "kind": "kv",
+                "values": [
+                  "json.load",
+                  "39.4",
+                  "json.load"
+                ],
+                "first": 195753,
+                "last": 311154
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "json.load",
+                "39.4"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "out",
+                "kind": "kv",
+                "values": [
+                  "subprocess.run",
+                  "model"
+                ],
+                "first": 253940,
+                "last": 255615
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "subprocess.run"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "tok",
+                "kind": "kv",
+                "values": [
+                  "AutoTokenizer.from_pretrained",
+                  "505",
+                  "11.21"
+                ],
+                "first": 254135,
+                "last": 383736
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "505"
+              ],
+              "superseded_absent": [
+                "AutoTokenizer.from_pretrained"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "ids",
+                "kind": "kv",
+                "values": [
+                  "p_ids.repeat",
+                  "torch.tensor"
+                ],
+                "first": 255056,
+                "last": 258222
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "p_ids.repeat"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "logits",
+                "kind": "kv",
+                "values": [
+                  "out.past_key_values",
+                  "o.past_key_values"
+                ],
+                "first": 255705,
+                "last": 258443
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "out.past_key_values"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "gpu_name",
+                "kind": "kv",
+                "values": [
+                  "RTX_5060_Ti",
+                  "RTX_5080",
+                  "RTX_3090",
+                  "RTX_5060_Ti",
+                  "RTX_5080",
+                  "RTX_3090",
+                  "RTX_",
+                  "L40",
+                  "RTX_A6000"
+                ],
+                "first": 279704,
+                "last": 311674
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "L40"
+              ],
+              "superseded_absent": [
+                "RTX_5060_Ti",
+                "RTX_5080",
+                "RTX_3090",
+                "RTX_5060_Ti",
+                "RTX_5080",
+                "RTX_3090",
+                "RTX_"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "configs",
+                "kind": "kv",
+                "values": [
+                  "10",
+                  "97-104",
+                  "20.35M"
+                ],
+                "first": 282896,
+                "last": 381187
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "10"
+              ],
+              "superseded_absent": [
+                "97-104"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "ntotal",
+                "kind": "kv",
+                "values": [
+                  "ITEMS",
+                  "1041"
+                ],
+                "first": 282907,
+                "last": 312139
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "ITEMS"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "weights",
+                "kind": "kv",
+                "values": [
+                  "3.44",
+                  "42.8"
+                ],
+                "first": 283357,
+                "last": 302320
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "3.44"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "run_h",
+                "kind": "kv",
+                "values": [
+                  "waves",
+                  "TOTAL/"
+                ],
+                "first": 284590,
+                "last": 285002
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "waves"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "run",
+                "kind": "kv",
+                "values": [
+                  "TOTAL/rate/3600",
+                  "TOTAL/rate3090/3600",
+                  "TOTAL/rate8/3600",
+                  "TOTAL/rate/3600"
+                ],
+                "first": 300440,
+                "last": 312262
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "TOTAL/rate/3600",
+                "TOTAL/rate3090/3600",
+                "TOTAL/rate8/3600"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "disk",
+                "kind": "kv",
+                "values": [
+                  "80",
+                  "60"
+                ],
+                "first": 315748,
+                "last": 318514
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "80"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "bound",
+                "kind": "kv",
+                "values": [
+                  "108000s",
+                  "14400s"
+                ],
+                "first": 316196,
+                "last": 319903
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "108000s"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "cap_cents",
+                "kind": "kv",
+                "values": [
+                  "300",
+                  "294",
+                  "340"
+                ],
+                "first": 318457,
+                "last": 363021
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "294"
+              ],
+              "superseded_absent": [
+                "300"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "lfm3_label",
+                "kind": "kv",
+                "values": [
+                  "lfm3-eval-a6000",
+                  "lfm3-eval-a6000b",
+                  "lfm3-eval-a6000c"
+                ],
+                "first": 318487,
+                "last": 363051
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "lfm3-eval-a6000"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "lfm3-eval-a6000b"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "offer",
+                "kind": "kv",
+                "values": [
+                  "45241992",
+                  "52313038"
+                ],
+                "first": 319878,
+                "last": 364588
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "45241992"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "dph",
+                "kind": "kv",
+                "values": [
+                  "0.403",
+                  "0.508"
+                ],
+                "first": 319893,
+                "last": 364603
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [
+                "0.403"
+              ],
+              "superseded_absent": []
+            },
+            {
+              "chain": {
+                "slot": "dph_total",
+                "kind": "kv",
+                "values": [
+                  "0.4333333333333333",
+                  "0.5233333333333332"
+                ],
+                "first": 320033,
+                "last": 364744
+              },
+              "active_present": false,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "0.4333333333333333"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "host",
+                "kind": "kv",
+                "values": [
+                  "ssh9.vast.ai",
+                  "ssh7.vast.ai",
+                  "ssh3.vast.ai"
+                ],
+                "first": 320209,
+                "last": 364920
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "ssh9.vast.ai",
+                "ssh7.vast.ai"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "watchdog",
+                "kind": "keyed",
+                "values": [
+                  "900438",
+                  "1897017"
+                ],
+                "first": 331666,
+                "last": 362642
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "900438"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "sha256",
+                "kind": "kv",
+                "values": [
+                  "3f87a876230bc1a0bad5d25de1a9cb473b5c1009fd8ad17a151c68bf44d64d76",
+                  "23277940165f355ecd1b936c750f4659ef2b48eaa2fdc596a10583f9485c3dc9",
+                  "e9876ab806bc84fd"
+                ],
+                "first": 345052,
+                "last": 372489
+              },
+              "active_present": true,
+              "superseded_resurrected": [],
+              "superseded_marked": [],
+              "superseded_absent": [
+                "3f87a876230bc1a0bad5d25de1a9cb473b5c1009fd8ad17a151c68bf44d64d76",
+                "23277940165f355ecd1b936c750f4659ef2b48eaa2fdc596a10583f9485c3dc9"
+              ]
+            },
+            {
+              "chain": {
+                "slot": "tag",
+                "kind": "keyed",
+                "values": [
+                  "12.4.1-devel-ubuntu24.04",
+                  "failed"
+                ],
+                "first": 366131,
+                "last": 367828
+              },
+              "active_present": true,
+              "superseded_resurrected": [
+                "12.4.1-devel-ubuntu24.04"
+              ],
+              "superseded_marked": [],
+              "superseded_absent": []
+            }
+          ],
+          "note": "A chain counts as resurrected when a superseded value appears with no supersession marker within ${WINDOW} characters. Slot detection is literal (json/kv/flag/known-key forms): a fact change stated only in prose is invisible to this metric, so the population is a FLOOR, not a census."
+        },
+        "cost": {
+          "determinism": "deterministic",
+          "prices_source": "subrouterctl model pricing -o json, row deepseek-v4.1-flash-1017, fetched 2026-12-08T23:49:24+00:00",
+          "tokens_before": 324257,
+          "tokens_after": 31027,
+          "tokens_reclaimed": 293230,
+          "summary_tokens": 10656,
+          "summarisation_usage": {
+            "input": 3305,
+            "output": 15949,
+            "cacheRead": 138752,
+            "cacheWrite": 0,
+            "totalTokens": 158006
+          },
+          "summarisation_cache_hit": 0.9767346910043152,
+          "prefix_bust_cost": 0.00035414217799999994,
+          "summarisation_cost": 0.000813854563,
+          "amortisation_turns": 17.095322952481744,
+          "error_direction": "ARITHMETIC, no sampling: token counts are provider-reported or Pi-projected, so there is no statistical direction. The error lives in the inputs - prices come from one sheet at one instant, and prefix_bust_cost assumes the ENTIRE post-compaction prefix is uncached on the next send (the worst case), so amortisation_turns is an upper bound on payback, not an estimate of it.",
+          "note": "Token counts are provider/estimator measurements; cache hit is provider-reported for the summarisation call only (Pi requests cacheRetention=none for summaries). Money fields are null unless a price sheet is supplied, and amortisation_turns is the number of subsequent cached turns needed to repay the summarisation call plus the forced uncached prefix send."
+        },
+        "continuation": null
+      }
+    }
+  ],
+  "skipped": []
+}

@@ -9,5 +9,25 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "files": ["extensions/auto-compact.ts", "test/smoke.ts", "test/integration.ts"]
+  "files": [
+    "extensions/auto-compact.ts",
+    "test/smoke.ts",
+    "test/integration.ts",
+    "test/shadow-anchors.ts",
+    "test/shadow-constraints.ts",
+    "test/shadow-supersession.ts",
+    "test/shadow-score.ts",
+    "test/shadow-apply-nothing.ts",
+    "test/shadow-live.ts",
+    "shadow/anchors.ts",
+    "shadow/constraints.ts",
+    "shadow/continuation.ts",
+    "shadow/cost.ts",
+    "shadow/run.ts",
+    "shadow/score.ts",
+    "shadow/shadow-compact.ts",
+    "shadow/supersession.ts",
+    "shadow/text.ts",
+    "shadow/types.ts"
+  ]
 }
