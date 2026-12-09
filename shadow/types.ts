@@ -229,6 +229,12 @@ export interface TranscriptReport {
 	summary_chars: number | null;
 	summary_sha256: string | null;
 	summary_failure: string | null;
+	/** Why paired continuation was not measured for this transcript, if it failed. */
+	continuation_failure: string | null;
+	/** Provider hop that produced the summary (primary or a configured fallback). */
+	summariser_hop: string | null;
+	/** One entry per failed attempt before success, with the provider's own message. */
+	attempt_errors: string[];
 	region_chars: number;
 	metrics: {
 		exact_value: ExactValueMetric | null;

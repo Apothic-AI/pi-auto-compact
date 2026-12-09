@@ -14,7 +14,6 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { completeSimple } from "@earendil-works/pi-ai/compat";
 import type { Model } from "@earendil-works/pi-ai/compat";
 import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { extractAnchors, scoreExactValue } from "./anchors.ts";
@@ -54,6 +53,8 @@ interface Args {
 	reserveTokens: number;
 	continuation: number;
 	continuationMaxChars: number;
+	attempts: number;
+	fallbacks: string[];
 	dryRun: boolean;
 	out: string | null;
 	emitSummaries: string | null;
@@ -76,6 +77,8 @@ function parseArgs(argv: string[]): Args {
 		reserveTokens: 0,
 		continuation: 8,
 		continuationMaxChars: 400_000,
+		attempts: 3,
+		fallbacks: [],
 		dryRun: false,
 		out: null,
 		emitSummaries: null,
@@ -130,6 +133,12 @@ function parseArgs(argv: string[]): Args {
 			case "--continuation-max-chars":
 				args.continuationMaxChars = Number(next());
 				break;
+			case "--attempts":
+				args.attempts = Number(next());
+				break;
+			case "--fallback":
+				args.fallbacks.push(next());
+				break;
 			case "--dry-run":
 				args.dryRun = true;
 				break;
@@ -159,6 +168,8 @@ function parseArgs(argv: string[]): Args {
 						"  --thinking <level>         summariser thinking level (default off)",
 						"  --keep-recent-tokens <n>   Pi compaction setting (default 20000)",
 						"  --continuation <n>         paired-continuation probes per transcript, 0 disables (default 8)",
+						"  --attempts <n>             attempts per transcript across the hop list (default 3)",
+						"  --fallback <provider/model> fallback hop, repeatable (fleet chain order)",
 						"  --dry-run                  prepare + extract anchors only; no provider calls",
 						"  --prices <json>            {input,cached_input,output,source} USD per 1M tokens",
 						"  --out <json>               write the machine-readable report",
@@ -404,7 +415,7 @@ function printMarkdown(report: ShadowReport, skipped: { path: string; reason: st
 		lines.push(
 			`- ${transcript.path}: ${
 				prep
-					? `${prep.messages_to_summarize}+${prep.turn_prefix_messages} msgs, tokensBefore ${prep.tokens_before}, summary ${transcript.summary_chars} chars`
+					? `${prep.messages_to_summarize}+${prep.turn_prefix_messages} msgs, tokensBefore ${prep.tokens_before}, hop ${transcript.summariser_hop ?? "none"}, summary ${transcript.summary_chars} chars`
 					: "NOT MEASURED"
 			}`,
 		);
@@ -440,10 +451,19 @@ async function main(): Promise<void> {
 
 	let runtime: ModelRuntime | null = null;
 	let model: Model<string> | null = null;
+	const hops: { provider: string; model: string; modelRef: Model<string> }[] = [];
 	if (!args.dryRun) {
 		const resolved = await resolveModel(args);
 		runtime = resolved.runtime;
 		model = resolved.model;
+		hops.push({ provider: args.provider, model: args.model, modelRef: resolved.model });
+		for (const fallback of args.fallbacks) {
+			const [provider, id] = fallback.split("/");
+			if (!provider || !id) throw new Error(`--fallback needs provider/model: ${fallback}`);
+			const ref = resolved.runtime.getModel(provider, id);
+			if (!ref) throw new Error(`fallback model not found: ${fallback}`);
+			hops.push({ provider, model: id, modelRef: ref as Model<string> });
+		}
 	}
 
 	const reports: TranscriptReport[] = [];
@@ -452,7 +472,9 @@ async function main(): Promise<void> {
 
 	for (const candidate of candidates) {
 		const before = sha256File(candidate.path);
-		const outcome = await shadowCompact(candidate.path, {
+		const attemptErrors: string[] = [];
+		let hop: { provider: string; model: string } | null = args.dryRun ? null : (hops[0] ?? null);
+		let outcome = await shadowCompact(candidate.path, {
 			streamFn: (streamModel, context, options) =>
 				(runtime as ModelRuntime).streamSimple(streamModel, context as never, options as never),
 			model: (model ?? ({} as Model<string>)) as Model<string>,
@@ -461,6 +483,22 @@ async function main(): Promise<void> {
 			thinkingLevel: args.thinking,
 			prepareOnly: args.dryRun,
 		});
+		// A summarisation can die at the provider (measured: upstream first stream event
+		// timeout, no available channel, provider refusal). Attempts walk the hop list,
+		// which is the fleet's own fallback behaviour, and every failure is recorded.
+		for (let attempt = 1; !args.dryRun && outcome.result === null && attempt < args.attempts; attempt += 1) {
+			attemptErrors.push(`${hop?.provider ?? "?"}: ${outcome.failure ?? "unknown"}`);
+			const nextHop = hops[Math.min(attempt, hops.length - 1)]!;
+			outcome = await shadowCompact(candidate.path, {
+				streamFn: (streamModel, context, options) =>
+					(runtime as ModelRuntime).streamSimple(streamModel, context as never, options as never),
+				model: nextHop.modelRef,
+				keepRecentTokens: args.keepRecentTokens,
+				reserveTokens: args.reserveTokens,
+				thinkingLevel: args.thinking,
+			});
+			if (outcome.result !== null) hop = nextHop;
+		}
 		const after = sha256File(candidate.path);
 		proofsOk = proofsOk && before === after;
 
@@ -491,6 +529,7 @@ async function main(): Promise<void> {
 		const constraints = extractConstraints(userRoleTexts(regionMessages), anchors);
 
 		const summary = outcome.result?.summary ?? null;
+		let continuationFailure: string | null = null;
 		let exact: ExactValueMetric | null = null;
 		let recurring: RecurringMetric | null = null;
 		let constraintMetric: ConstraintMetric | null = null;
@@ -510,15 +549,22 @@ async function main(): Promise<void> {
 				usage: usageSample(outcome.result?.usage),
 				prices,
 			});
-			if (args.continuation > 0 && regionText.length <= args.continuationMaxChars && model) {
+			if (args.continuation > 0 && regionText.length <= args.continuationMaxChars && model && runtime) {
 				const probes = buildProbes(regionText, anchors, { maxProbes: args.continuation });
 				if (probes.length > 0) {
-					continuation = await runContinuation(
-						{ model, complete: completeSimple as never },
-						regionText,
-						summary,
-						probes,
-					);
+					// A provider failure in one arm must not destroy the whole baseline: the
+					// measurement is reported as NOT MEASURED with the provider's own message.
+					try {
+						continuation = await runContinuation(
+							{ model, complete: runtime.completeSimple.bind(runtime) as never },
+							regionText,
+							summary,
+							probes,
+						);
+					} catch (error) {
+						continuationFailure = error instanceof Error ? error.message : String(error);
+						console.error(`  continuation NOT MEASURED: ${continuationFailure}`);
+					}
 				}
 			}
 			if (args.emitSummaries) {
@@ -547,9 +593,20 @@ async function main(): Promise<void> {
 			summary_chars: summary?.length ?? null,
 			summary_sha256: summary ? createHash("sha256").update(summary).digest("hex") : null,
 			summary_failure: outcome.failure,
+			continuation_failure: continuationFailure,
+			summariser_hop: summary !== null && hop ? `${hop.provider}/${hop.model}` : null,
+			attempt_errors: attemptErrors,
 			region_chars: regionText.length,
 			metrics: { exact_value: exact, recurring, constraints: constraintMetric, supersession, cost, continuation },
 		});
+		if (args.out) {
+			// Write incrementally: a crash or provider failure later must not lose the
+			// transcripts already measured.
+			writeFileSync(
+				args.out,
+				JSON.stringify({ partial: true, generated_utc: new Date().toISOString(), transcripts: reports, skipped }, null, 2),
+			);
+		}
 		console.error(
 			`[${reports.length}/${candidates.length}] ${candidate.path}: region ${regionText.length} chars, ` +
 				`summary ${summary ? `${summary.length} chars` : (outcome.failure ?? "none")}, anchors ${anchors.length}`,

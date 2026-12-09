@@ -93,6 +93,13 @@ function questionBlock(probes: ContinuationProbe[]): string {
 	].join("\n");
 }
 
+/**
+ * IMPORTANT: this must be a runtime-bound completion (ModelRuntime.completeSimple),
+ * not the bare pi-ai \`completeSimple\`: the bare function needs model.apiKey to be
+ * populated, and a model read from models.json carries its key in the provider
+ * config instead. Measured: bare completeSimple answered "No API key for provider",
+ * which produced empty answers and a false 0%/0% paired-continuation result.
+ */
 export type CompleteFn = typeof completeSimple;
 
 function answerText(response: { content: unknown[] }): string {
