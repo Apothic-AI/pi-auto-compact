@@ -89,6 +89,15 @@ selection is not used.
 Generated summaries can be written outside the repo with `--emit-summaries`; the
 committed report keeps per-probe correctness but not answer text.
 
+## A recording is a live file, so a re-run is not bit-comparable
+
+Transcripts under `~/.pi/agent/sessions/` belong to lanes that are still running.
+Measured: the same transcript produced a 527,786-char compacted region in one run
+and 48,616 chars in a re-run, because that lane compacted again in between. Every
+transcript report therefore carries `sha256_before` / `sha256_after` and the entry
+count, and a report is only comparable to another report whose digests match. Two
+runs over the same file name are not the same measurement.
+
 ## Honesty rules baked into the code
 
 - The transcript digest and entry count are checked before *and* after every
