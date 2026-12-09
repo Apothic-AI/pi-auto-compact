@@ -830,7 +830,14 @@ test("turn_end with toolResults compacts via CompactionEntryDraft without contin
 		assert.equal(result.entries.length, 2);
 		assert.deepEqual(result.entries[0], priorDraft);
 		assert.equal(result.entries[1].type, "compaction");
-		assert.equal(result.entries[1].summary, "Compacted summary");
+		assert.ok(
+			result.entries[1].summary.startsWith("Compacted summary"),
+			"the model's summary is kept as the head of the checkpoint",
+		);
+		assert.ok(
+			result.entries[1].summary.includes("## Deterministic checkpoint appendix"),
+			"the exactness layer is appended after it",
+		);
 		assert.equal(result.entries[1].firstKeptEntryId, "e3");
 		assert.equal(h.statuses.at(-1), undefined, "clears status on success");
 	} finally {
@@ -1180,10 +1187,21 @@ test("turn_end preserves cumulative readFiles and modifiedFiles across fromHook 
 			entries: [],
 			context: { contextEntries, pendingMessages: [] },
 		});
-		assert.deepEqual(res.entries[0].details, {
-			readFiles: ["a.ts"],
-			modifiedFiles: ["b.ts"],
-		});
+		const details = res.entries[0].details as {
+			readFiles: string[];
+			modifiedFiles: string[];
+			exactness?: { anchor_section_digest: string };
+		};
+		assert.deepEqual(
+			{ readFiles: details.readFiles, modifiedFiles: details.modifiedFiles },
+			{ readFiles: ["a.ts"], modifiedFiles: ["b.ts"] },
+			"file operations survive the exactness appendix",
+		);
+		assert.match(
+			details.exactness?.anchor_section_digest ?? "",
+			/^[0-9a-f]{64}$/,
+			"the layer records its evidence in the entry's details",
+		);
 		assert.match(res.entries[0].summary, /<read-files>\na\.ts\n<\/read-files>/);
 		assert.match(res.entries[0].summary, /<modified-files>\nb\.ts\n<\/modified-files>/);
 	} finally {

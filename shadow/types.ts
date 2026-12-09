@@ -7,25 +7,18 @@
 
 export type Determinism = "deterministic" | "agent-judged";
 
-export type AnchorCategory =
-	| "bead"
-	| "sha"
-	| "branch"
-	| "path"
-	| "port"
-	| "number"
-	| "url";
-
-export interface Anchor {
-	category: AnchorCategory;
-	value: string;
-	/** Occurrences in the summariser-visible region text. */
-	count: number;
-	/** Character offset of the first occurrence. */
-	first: number;
-	/** Character offset of the last occurrence. */
-	last: number;
-}
+// ONE definition for the whole repo: the exactness layer owns these types and the
+// measurement harness re-exports them, so the population Phase 0 scores and the
+// population the production checkpoint emits cannot drift apart.
+export type {
+	Anchor,
+	AnchorCategory,
+	SupersedeHop,
+	SupersessionChain,
+	SupersessionKind,
+} from "../exactness/types.ts";
+// Also imported for local use: a re-export does not put the name in this module's scope.
+import type { Anchor, AnchorCategory, SupersessionChain } from "../exactness/types.ts";
 
 export interface AnchorRecall {
 	category: AnchorCategory;
@@ -102,17 +95,6 @@ export interface ConstraintMetric {
 	error_direction: string;
 	details: ConstraintSurvival[];
 	note: string;
-}
-
-export type SupersessionKind = "kv" | "flag" | "json" | "keyed";
-
-export interface SupersessionChain {
-	slot: string;
-	kind: SupersessionKind;
-	/** Distinct values in first-appearance order; the last is the active value. */
-	values: string[];
-	first: number;
-	last: number;
 }
 
 export interface SupersessionScore {

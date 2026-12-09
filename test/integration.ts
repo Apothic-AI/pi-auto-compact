@@ -32,6 +32,17 @@ const CONFIG_FILE = join(agentDir, "pi-auto-compact.json");
 const SETTINGS_FILE = join(agentDir, "settings.json");
 const SUMMARY = "Goal: run grow then finish. Grow completed; next execute finish.";
 const HISTORY_MARKER = "OLD_HISTORY_MARKER";
+/**
+ * The synthetic history carries its marker in the MIDDLE, not at the front.
+ *
+ * The exactness layer's verbatim ledger legitimately re-quotes a bounded excerpt of
+ * old user text (default 6 KB, at most 2 KB per message), so a marker near the
+ * start of a summarized message would make `history: true` measure the ledger
+ * rather than whether the summarized history leaked. 150k characters either side
+ * puts the marker out of reach of every excerpt the ledger can take, so the
+ * assertion keeps testing what it was written to test.
+ */
+const historyText = (): string => `${"h".repeat(150_000)}${HISTORY_MARKER}${"h".repeat(150_000)}`;
 const CONTEXT_WINDOW = 200_000;
 
 type Mode = "below-threshold" | "midrun" | "batch" | "preflight";
@@ -148,7 +159,7 @@ async function runScenario(
 		// Pre-populate >78% usage across two turns so keepRecentTokens (1000) summarizes turn 1.
 		sessionManager.appendMessage({
 			role: "user",
-			content: HISTORY_MARKER + "h".repeat(300_000),
+			content: historyText(),
 			timestamp: Date.now(),
 		});
 		sessionManager.appendMessage(
@@ -166,7 +177,7 @@ async function runScenario(
 		// ~75k tokens of old history; grow adds ~87.5k, crossing 78% (~82%) but not Pi's 92% default.
 		sessionManager.appendMessage({
 			role: "user",
-			content: HISTORY_MARKER + "h".repeat(300_000),
+			content: historyText(),
 			timestamp: Date.now(),
 		});
 		sessionManager.appendMessage(
@@ -316,6 +327,20 @@ test("SDK: preflight input compaction summarizes before the first request and st
 	assert.equal(requests[0]!.summary, true);
 	assert.equal(requests[0]!.history, false);
 	assert.equal(entries.filter((entry) => entry.type === "compaction").length, 1);
+	// Pi's own manual compaction reaches the model through `session_before_compact`,
+	// so this entry is the end-to-end proof that the layer rides that path too.
+	const compaction = entries.find((entry) => entry.type === "compaction") as
+		| { summary?: string; details?: { exactness?: { anchor_section_digest?: string } } }
+		| undefined;
+	assert.ok(
+		String(compaction?.summary ?? "").includes("## Deterministic checkpoint appendix"),
+		"the pi-owned compaction path carries the exactness appendix",
+	);
+	assert.match(
+		compaction?.details?.exactness?.anchor_section_digest ?? "",
+		/^[0-9a-f]{64}$/,
+		"the hook path records the anchor-section digest in the entry details",
+	);
 });
 
 test("SDK: align on/off persists reserveTokens and preserves user keepRecentTokens across reload", async () => {
