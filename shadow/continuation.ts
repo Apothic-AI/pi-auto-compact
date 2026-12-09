@@ -161,13 +161,32 @@ export async function runContinuation(
 	const systemPrompt =
 		"You are answering questions about a transcript. Answer only with the requested exact values.";
 	const questions = questionBlock(probes);
-	const maxTokens = Math.max(512, probes.length * 60);
+	// Measured defect: with a 512-token budget the reasoning model emitted ONLY
+	// thinking blocks, so the answer text was empty and the arm was scored as
+	// "no usable reply" for every probe. Budget must cover reasoning plus answers.
+	const maxTokens = Math.max(4096, probes.length * 256);
 	const attempts = Math.max(1, deps.attempts ?? 3);
 	const failures: string[] = [];
+	// Refusal population: this is a finding about the provider, not a gap in the
+	// measurement, so every attempted call and every refusal is counted with its
+	// input size and the provider's own wording.
+	const stats = {
+		attemptsTotal: 0,
+		attemptsRefused: 0,
+		firstRefusalInputChars: null as number | null,
+		refusalTexts: [] as string[],
+	};
+	const recordRefusal = (inputChars: number, text: string): void => {
+		stats.attemptsRefused += 1;
+		stats.refusalTexts.push(text);
+		if (stats.firstRefusalInputChars === null) stats.firstRefusalInputChars = inputChars;
+	};
 
 	const ask = async (contextBlock: string, arm: string): Promise<string> => {
+		const inputChars = contextBlock.length + questions.length;
 		for (let attempt = 0; attempt < attempts; attempt += 1) {
 			const model = deps.models[Math.min(attempt, deps.models.length - 1)]!;
+			stats.attemptsTotal += 1;
 			try {
 				const response = (await deps.complete(
 					model,
@@ -182,13 +201,14 @@ export async function runContinuation(
 				if (!isUsableResponse(response)) {
 					const detail = (response as { errorMessage?: string })?.errorMessage ?? "empty response";
 					failures.push(`${arm} ${endpointLabel(model)} attempt ${attempt + 1}: ${detail}`);
+					recordRefusal(inputChars, `${endpointLabel(model)}: ${detail}`);
 					continue;
 				}
 				return answerText(response as { content: unknown[] });
 			} catch (error) {
-				failures.push(
-					`${arm} ${endpointLabel(model)} attempt ${attempt + 1}: ${error instanceof Error ? error.message : String(error)}`,
-				);
+				const detail = error instanceof Error ? error.message : String(error);
+				failures.push(`${arm} ${endpointLabel(model)} attempt ${attempt + 1}: ${detail}`);
+				recordRefusal(inputChars, `${endpointLabel(model)}: ${detail}`);
 			}
 		}
 		throw new Error(`${arm} got no usable reply from any hop: ${failures.join("; ")}`);
@@ -231,6 +251,16 @@ export async function runContinuation(
 		neither,
 		answered_probes: answered,
 		attempt_failures: failures,
+		attempts_total: stats.attemptsTotal,
+		attempts_refused: stats.attemptsRefused,
+		first_refusal_input_chars: stats.firstRefusalInputChars,
+		refusal_texts: stats.refusalTexts,
+		error_direction:
+			"FAVOURS FALSE DROP IN BOTH ARMS. A value the model declines to state ('UNKNOWN') scores as missed even " +
+			"if the model knows it, so neither arm is over-credited. Because both arms share that bias, the " +
+			"DIFFERENCE between them is more trustworthy than either rate - but a difference measured on very few " +
+			"answered probes is noise, which is why answered_probes is reported beside every score. Refusals are " +
+			"counted separately and never scored as misses.",
 		answers,
 		note:
 			"Paired design: identical probes, identical system prompt, identical serialised transcript text (including " +

@@ -279,6 +279,12 @@ export function scoreExactValue(
 		recall_context: anchors.length === 0 ? null : contextPresent / anchors.length,
 		corrupted_total: corrupted,
 		categories,
+		error_direction:
+			"FAVOURS FALSE DROP. Presence is an exact token match, so a value that is present in a different but " +
+			"still-correct form scores as MISSED (understating recall). It cannot report a value as present when it " +
+			"is absent. The reverse error - a plausible-but-wrong value standing in for the right one - is counted " +
+			"SEPARATELY as corrupted rather than merged into recall, because a wrong value is worse than an omission.",
+
 		note:
 			"Deterministic scoring of a model-produced summary: identical summary text scores identically. " +
 			"Corrupted counts misses where a same-category near-miss value (same bead stem, same SHA prefix, " +

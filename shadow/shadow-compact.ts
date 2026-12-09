@@ -125,7 +125,7 @@ export function sha256File(path: string): string {
  * Post-compaction context, measured with Pi's own projection: append a synthetic
  * compaction entry IN MEMORY and project it. Nothing is written to the session.
  */
-function projectAfterCompaction(
+export function projectAfterCompaction(
 	branch: { type: string; id?: string }[],
 	result: CompactionResultShape,
 ): { tokens: number | null; context: string; source: string } {

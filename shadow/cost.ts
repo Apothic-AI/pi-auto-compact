@@ -74,6 +74,11 @@ export function computeCost(input: CostInput): CostMetric {
 		prefix_bust_cost: prefixBustCost,
 		summarisation_cost: summarisationCost,
 		amortisation_turns: amortisationTurns,
+		error_direction:
+			"ARITHMETIC, no sampling: token counts are provider-reported or Pi-projected, so there is no statistical " +
+			"direction. The error lives in the inputs - prices come from one sheet at one instant, and " +
+			"prefix_bust_cost assumes the ENTIRE post-compaction prefix is uncached on the next send (the worst " +
+			"case), so amortisation_turns is an upper bound on payback, not an estimate of it.",
 		note:
 			"Token counts are provider/estimator measurements; cache hit is provider-reported for the summarisation " +
 			"call only (Pi requests cacheRetention=none for summaries). Money fields are null unless a price sheet is " +

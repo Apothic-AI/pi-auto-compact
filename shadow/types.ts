@@ -46,6 +46,8 @@ export interface ExactValueMetric {
 	recall_context: number | null;
 	corrupted_total: number;
 	categories: AnchorRecall[];
+	/** Which error this metric favours. Part of the metric, not a footnote. */
+	error_direction: string;
 	note: string;
 }
 
@@ -57,6 +59,7 @@ export interface RecurringMetric {
 	oneshot_population: number;
 	oneshot_recall_summary: number | null;
 	delta: number | null;
+	error_direction: string;
 	note: string;
 }
 
@@ -72,6 +75,12 @@ export interface ConstraintSurvival {
 	constraint: ConstraintRecord;
 	lexical_score: number;
 	marker_present: boolean;
+	/** The single summary sentence that carried the rule, or null when none did. */
+	matched_sentence: string | null;
+	/** The matched sentence softened a strong-modal rule. */
+	weakened: boolean;
+	/** The weakening word found, for auditing. */
+	weakening_evidence: string | null;
 	anchors_total: number;
 	anchors_present: number;
 	survived: boolean;
@@ -87,6 +96,10 @@ export interface ConstraintMetric {
 	p25_lexical: number | null;
 	exact_anchor_population: number;
 	exact_anchor_recall: number | null;
+	/** Constraints whose matched sentence softened a strong-modal rule. */
+	weakened_count: number;
+	/** Which error this metric favours. Part of the metric, not a footnote. */
+	error_direction: string;
 	details: ConstraintSurvival[];
 	note: string;
 }
@@ -120,6 +133,7 @@ export interface SupersessionMetric {
 	multihop_population: number;
 	multihop_active_present_rate: number | null;
 	multihop_resurrection_rate: number | null;
+	error_direction: string;
 	details: SupersessionScore[];
 	note: string;
 }
@@ -154,6 +168,15 @@ export interface ContinuationMetric {
 	answered_probes: number;
 	/** Provider-level failures seen while retrying, with the hop that failed. */
 	attempt_failures: string[];
+	/** Every continuation call attempted, including retries across hops. */
+	attempts_total: number;
+	/** Calls that produced no usable reply. */
+	attempts_refused: number;
+	/** Input characters of the prompt at the first refusal, null if none failed. */
+	first_refusal_input_chars: number | null;
+	/** Exact provider/transport text of each refusal. */
+	refusal_texts: string[];
+	error_direction: string;
 	answers: ContinuationAnswer[];
 	note: string;
 }
@@ -181,6 +204,7 @@ export interface CostMetric {
 	summarisation_cost: number | null;
 	/** Turns after compaction before the combined cost beats no compaction. */
 	amortisation_turns: number | null;
+	error_direction: string;
 	note: string;
 }
 

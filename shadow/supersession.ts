@@ -147,6 +147,11 @@ export function scoreSupersession(chains: SupersessionChain[], summary: string):
 		multihop_population: multihop.length,
 		multihop_active_present_rate: multihop.length === 0 ? null : multihopActive / multihop.length,
 		multihop_resurrection_rate: multihop.length === 0 ? null : multihopResurrected / multihop.length,
+		error_direction:
+			"FAVOURS FALSE MISS (understates resurrections). Chains are detected only from literal json/kv/flag/" +
+			"known-key forms, so a fact change stated ONLY in prose is invisible and the chain population is a FLOOR, " +
+			"not a census. A resurrection counted here is real; an absence of resurrections is only absence in " +
+			"literal forms.",
 		details,
 		note:
 			"A chain counts as resurrected when a superseded value appears with no supersession marker within " +

@@ -133,3 +133,81 @@ was verified live: `[1/5] prepare …` appears within ~20 s of process start.
 
 **If reverted.** The harness goes back to being unobservable while it waits, and
 its continuation numbers partly measure a call shape the fleet does not use.
+
+---
+
+## 2026-12-09 — Constraint survival: one sentence, modal weakening, error direction
+
+**Problem.** The first constraint metric tested the normative marker against the
+WHOLE summary. One "never" anywhere satisfied every constraint, so survival
+reduced to "do these words appear somewhere in the text". Measured impact on the
+real baseline: the flawed scorer reported **100% survival over 41 constraints**;
+re-scoring the same summaries with the corrected scorer reports **36.4% over 44**.
+The biased number was 2.75x the honest one, in the flattering direction, which is
+the failure this epic exists to prevent.
+
+**Change.** Three things.
+
+1. *One sentence carries the rule.* Survival requires a single summary sentence
+   that has its own normative marker AND covers >=50% of the constraint's
+   distinctive terms. Scattered vocabulary earns nothing. `matched_sentence` is
+   recorded so a reader audits the credited sentence instead of trusting a rate.
+2. *Modal weakening vocabulary.* A strong-modal rule ("do not close the bead")
+   restated under a weak marker ("bead closure noted", "unless", "it is fine to",
+   "where possible", "may be closed") is flagged `weakened` and is NOT survival.
+   Deliberately not a bare-modal list: including plain "may" fired on ordinary
+   prose ("only the apothic remote may receive commits") and falsely weakened real
+   rules — measured, then removed. Bare modals count only in the passive rule form.
+3. *Error direction is part of every metric.* Each of the six now carries
+   `error_direction` stating which error it favours and why, because a false keep
+   and a false drop are opposite biases and a reader cannot interpret a rate
+   without knowing which way it leans.
+
+**Tested against.** typecheck clean; 73 pass / 0 fail. New RED arms, each shown to
+fail before the fix: vocabulary scattered across unrelated sentences scores 0 with
+a positive control that a real rule sentence scores 1; a single marker elsewhere
+satisfies no other constraint; and the leader's exact pair
+("do not close the bead" -> "Do not close the bead unless it seems sensible; it is
+fine to close when done") scores survived=false with weakened=true while keeping
+`marker_present=true` and `lexical_score>=0.5` — i.e. the vocabulary survived and
+the force did not, which is precisely what a lexical scorer cannot see unaided.
+
+**Residual, stated in every report.** FALSE KEEP for weakening outside the
+enumerated lexicon, and FALSE DROP for a correct paraphrase in different
+vocabulary. Both are unavoidable in a lexical metric; the agent-judged judge is
+the only cover for the first, and it is reported beside this metric, never merged.
+
+**If reverted.** The metric returns to measuring vocabulary coincidence under the
+name of survival, and the baseline silently flatters every later phase.
+
+---
+
+## 2026-12-09 — Replay mode, so a fixed scorer can re-score existing summaries
+
+**Problem.** Run 5's summaries were generated and scored in one pass by the code
+that was running. When the constraint scorer turned out to be biased, the only
+routes to an honest constraint number were to re-pay the provider for five
+~300k-token summarisations, or to report the biased number.
+
+**Change.** `--replay-summaries <dir>` runs Pi's preparation as usual, then loads
+the summary that was generated earlier (named by transcript digest) and scores it
+with the CURRENT scorers. No provider call, nothing applied. Measured cost: 9 s
+for five transcripts versus ~30 min of provider work.
+
+**Rejected.** (a) Re-running the whole baseline — it re-samples the provider and
+changes the population while claiming to correct a metric. (b) Editing the
+artifact — that is the stale-record failure the fleet already records: the number
+and its evidence would come from different passes.
+
+**Tested against.** The re-score reproduced the same deterministic metrics to
+within the transcript drift that is expected while lanes are live, and produced
+the corrected constraint number over the SAME summaries.
+
+**Bug found while building it.** A replay run spent 10 minutes in provider calls:
+`prepareOnly` leaves `result` null by design, and the retry loop treated that as
+"summarisation failed" and summarised for real. The loop now requires an actual
+generating run. A replay that silently generates is worse than no replay — it
+re-pays AND presents the result as a re-score.
+
+**If reverted.** Any scorer fix forces a full re-payment, so biased numbers are
+likely to survive into the record rather than be corrected.

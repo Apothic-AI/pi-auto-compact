@@ -29,6 +29,10 @@ export function recurringMetric(anchors: Anchor[], summary: string, threshold = 
 		oneshot_population: oneshot.length,
 		oneshot_recall_summary: oneshotRate,
 		delta: recurringRate === null || oneshotRate === null ? null : recurringRate - oneshotRate,
+		error_direction:
+			"FAVOURS FALSE DROP, like exact-value recall (same presence test, partitioned by frequency). Its risk is " +
+			"inference rather than measurement: a positive delta means repeated detail is retained more often, not " +
+			"that frequency caused the retention - both subpopulations come from the same summary.",
 		note:
 			"Recurring detail = an exact value occurring >= " +
 			threshold +
@@ -71,6 +75,7 @@ export function mergeExactValue(metrics: ExactValueMetric[]): ExactValueMetric {
 		recall_context: contextRates.length === 0 ? null : contextRates.reduce((a, b) => a + b, 0) / contextRates.length,
 		corrupted_total: corrupted,
 		categories,
+		error_direction: metrics[0]?.error_direction ?? "NOT STATED",
 		note:
 			"Pooled across transcripts: population = distinct exact values in every compacted region. " +
 			"recall_context is the mean per-transcript recall of summary + kept tail and is informational only.",
@@ -95,6 +100,8 @@ export function mergeConstraints(metrics: ConstraintMetric[]): ConstraintMetric 
 		p25_lexical: lexical.length === 0 ? null : lexical[Math.floor(lexical.length * 0.25)]!,
 		exact_anchor_population: anchorTotal,
 		exact_anchor_recall: anchorTotal === 0 ? null : anchorPresent / anchorTotal,
+		weakened_count: details.filter((detail) => detail.weakened).length,
+		error_direction: metrics[0]?.error_direction ?? "NOT STATED",
 		details,
 		note: "Pooled across transcripts; same definitions as the per-transcript metric.",
 	};
@@ -116,6 +123,7 @@ export function mergeSupersession(metrics: SupersessionMetric[]): SupersessionMe
 		multihop_population: multihop.length,
 		multihop_active_present_rate: multihop.length === 0 ? null : multihopActive / multihop.length,
 		multihop_resurrection_rate: multihop.length === 0 ? null : multihopResurrected / multihop.length,
+		error_direction: metrics[0]?.error_direction ?? "NOT STATED",
 		details,
 		note: "Pooled across transcripts; same definitions as the per-transcript metric.",
 	};

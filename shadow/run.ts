@@ -21,7 +21,7 @@ import { extractConstraints, scoreConstraints } from "./constraints.ts";
 import { buildProbes, runContinuation } from "./continuation.ts";
 import { computeCost, type Prices } from "./cost.ts";
 import { mergeConstraints, mergeExactValue, mergeSupersession, recurringMetric } from "./score.ts";
-import { shadowCompact, sha256File } from "./shadow-compact.ts";
+import { projectAfterCompaction, shadowCompact, sha256File } from "./shadow-compact.ts";
 import { extractSupersessionChains, scoreSupersession } from "./supersession.ts";
 import { serialiseRegion, userRoleTexts } from "./text.ts";
 import type {
@@ -60,6 +60,8 @@ interface Args {
 	emitSummaries: string | null;
 	prices: string | null;
 	quiet: boolean;
+	/** Re-score existing summaries instead of generating them. */
+	replaySummaries: string | null;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -84,6 +86,7 @@ function parseArgs(argv: string[]): Args {
 		emitSummaries: null,
 		prices: null,
 		quiet: false,
+		replaySummaries: null,
 	};
 	for (let i = 0; i < argv.length; i += 1) {
 		const arg = argv[i]!;
@@ -154,6 +157,9 @@ function parseArgs(argv: string[]): Args {
 			case "--quiet":
 				args.quiet = true;
 				break;
+			case "--replay-summaries":
+				args.replaySummaries = next();
+				break;
 			case "--help":
 			case "-h":
 				console.log(
@@ -175,6 +181,7 @@ function parseArgs(argv: string[]): Args {
 						"  --out <json>               write the machine-readable report",
 						"  --emit-summaries <dir>     write summaries OUTSIDE the repo for inspection",
 						"  --quiet                    suppress the markdown summary",
+						"  --replay-summaries <dir>   re-score summaries already in <dir>; no provider calls",
 					].join("\n"),
 				);
 				process.exit(0);
@@ -280,6 +287,7 @@ function mergeRecurring(metrics: RecurringMetric[]): RecurringMetric {
 		oneshot_population: oneshotPopulation,
 		oneshot_recall_summary: oneshotRate,
 		delta: recurringRate === null || oneshotRate === null ? null : recurringRate - oneshotRate,
+		error_direction: metrics[0]?.error_direction ?? "NOT STATED",
 		note: "Pooled: population-weighted across transcripts.",
 	};
 }
@@ -303,6 +311,11 @@ function mergeContinuation(metrics: ContinuationMetric[]): ContinuationMetric | 
 		neither,
 		answered_probes: metrics.reduce((sum, metric) => sum + metric.answered_probes, 0),
 		attempt_failures: metrics.flatMap((metric) => metric.attempt_failures),
+		attempts_total: metrics.reduce((sum, metric) => sum + metric.attempts_total, 0),
+		attempts_refused: metrics.reduce((sum, metric) => sum + metric.attempts_refused, 0),
+		first_refusal_input_chars: metrics.find((metric) => metric.first_refusal_input_chars !== null)?.first_refusal_input_chars ?? null,
+		refusal_texts: metrics.flatMap((metric) => metric.refusal_texts),
+		error_direction: metrics[0]?.error_direction ?? "NOT STATED",
 		answers: metrics.flatMap((metric) => metric.answers),
 		note: "Pooled across transcripts; one batched request per arm per transcript.",
 	};
@@ -337,6 +350,7 @@ function mergeCost(metrics: CostMetric[]): CostMetric {
 		prefix_bust_cost: sum((metric) => metric.prefix_bust_cost),
 		summarisation_cost: sum((metric) => metric.summarisation_cost),
 		amortisation_turns: median(metrics.map((metric) => metric.amortisation_turns).filter((value): value is number => value !== null)),
+		error_direction: metrics[0]?.error_direction ?? "NOT STATED",
 		note: "Pooled: token fields summed; amortisation_turns is the median across transcripts.",
 	};
 }
@@ -487,12 +501,16 @@ async function main(): Promise<void> {
 			keepRecentTokens: args.keepRecentTokens,
 			reserveTokens: args.reserveTokens,
 			thinkingLevel: args.thinking,
-			prepareOnly: args.dryRun,
+			prepareOnly: args.dryRun || args.replaySummaries !== null,
 		});
 		// A summarisation can die at the provider (measured: upstream first stream event
 		// timeout, no available channel, provider refusal). Attempts walk the hop list,
 		// which is the fleet's own fallback behaviour, and every failure is recorded.
-		for (let attempt = 1; !args.dryRun && outcome.result === null && attempt < args.attempts; attempt += 1) {
+		// Replay and dry runs never re-enter the provider: a prepare-only outcome has a
+		// null result by design, and without this guard the retry loop summarised for
+		// real (measured: a "replay" that spent 10 minutes on provider calls).
+		const generating = !args.dryRun && args.replaySummaries === null;
+		for (let attempt = 1; generating && outcome.result === null && attempt < args.attempts; attempt += 1) {
 			attemptErrors.push(`${hop?.provider ?? "?"}: ${outcome.failure ?? "unknown"}`);
 			const nextHop = hops[Math.min(attempt, hops.length - 1)]!;
 			outcome = await shadowCompact(candidate.path, {
@@ -533,13 +551,41 @@ async function main(): Promise<void> {
 		const anchors = extractAnchors(regionText);
 		console.error(
 			`[${reports.length + 1}/${candidates.length}] summarised region=${regionText.length} chars ` +
-				`anchors=${anchors.length} summary=${outcome.result?.summary.length ?? 0} chars ` +
+				`anchors=${anchors.length} ` +
+				`summary=${args.replaySummaries !== null ? "REPLAYED" : `${outcome.result?.summary.length ?? 0} chars`} ` +
 				`hop=${hop?.provider ?? "dry-run"} failures=${attemptErrors.length} (continuation next)`,
 		);
 		const chains = extractSupersessionChains(regionText);
 		const constraints = extractConstraints(userRoleTexts(regionMessages), anchors);
 
-		const summary = outcome.result?.summary ?? null;
+		let summary = outcome.result?.summary ?? null;
+		let contextAfter = outcome.contextAfter;
+		let tokensAfter = outcome.tokensAfter;
+		if (args.replaySummaries !== null) {
+			// Re-scoring mode: take the summary that was generated earlier and score it
+			// with the CURRENT scorers, so a fixed metric can be re-measured without
+			// paying the provider again. Nothing is generated and nothing is applied.
+			const name = createHash("sha256").update(candidate.path).digest("hex").slice(0, 12);
+			try {
+				summary = readFileSync(join(args.replaySummaries, `${name}.summary.md`), "utf8");
+				const projected = projectAfterCompaction(
+					outcome.branch,
+					{
+						summary,
+						firstKeptEntryId: preparation.firstKeptEntryId,
+						tokensBefore: preparation.tokensBefore,
+					},
+				);
+				tokensAfter = projected.tokens;
+				contextAfter = projected.context;
+			} catch (error) {
+				skipped.push({
+					path: candidate.path,
+					reason: `replay: no summary in ${args.replaySummaries} (${error instanceof Error ? error.message : String(error)})`,
+				});
+				continue;
+			}
+		}
 		let continuationFailure: string | null = null;
 		if (summary !== null && args.emitSummaries) {
 			mkdirSync(args.emitSummaries, { recursive: true });
@@ -554,13 +600,13 @@ async function main(): Promise<void> {
 		let cost: CostMetric | null = null;
 
 		if (summary !== null) {
-			exact = scoreExactValue(anchors, summary, outcome.contextAfter);
+			exact = scoreExactValue(anchors, summary, contextAfter);
 			recurring = recurringMetric(anchors, summary);
 			constraintMetric = scoreConstraints(constraints, summary);
 			supersession = scoreSupersession(chains, summary);
 			cost = computeCost({
 				tokensBefore: preparation.tokensBefore,
-				tokensAfter: outcome.tokensAfter,
+				tokensAfter,
 				summaryTokens: Math.ceil(summary.length / 4),
 				usage: usageSample(outcome.result?.usage),
 				prices,
