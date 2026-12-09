@@ -1,0 +1,43 @@
+### PA prefix=c5a9f7df1b0cf42e563cefde709e5ef8b3dedba0c7969be81dd89da74fccae37
+{"cached_tokens": null, "completion_tokens": null, "content_head": "", "content_len": 0, "created_cache_tokens": null, "effort": "medium", "file": "results7/PA-warm-medium.json", "finish_reason": null, "prefix_label": "PA", "prompt_tokens": null, "reasoning_tokens": null, "request_id": "20261209000306477134025ELS8eEbE", "stage": "PA-warm-medium", "status": 500, "tool_calls": 0}
+{"cached_tokens": null, "completion_tokens": null, "content_head": "", "content_len": 0, "created_cache_tokens": null, "effort": "medium", "file": "results7/PA-medium-1.json", "finish_reason": null, "prefix_label": "PA", "prompt_tokens": null, "reasoning_tokens": null, "request_id": "20261209000410689888032nnmdQaGh", "stage": "PA-medium-1", "status": 503, "tool_calls": 0}
+{"cached_tokens": null, "completion_tokens": null, "content_head": "", "content_len": 0, "created_cache_tokens": null, "effort": "max", "file": "results7/PA-max-1.json", "finish_reason": null, "prefix_label": "PA", "prompt_tokens": null, "reasoning_tokens": null, "request_id": "20261209000413582734493b3QigiDn", "stage": "PA-max-1", "status": 503, "tool_calls": 0}
+{"cached_tokens": null, "completion_tokens": null, "content_head": "", "content_len": 0, "created_cache_tokens": null, "effort": "medium", "file": "results7/PA-medium-2.json", "finish_reason": null, "prefix_label": "PA", "prompt_tokens": null, "reasoning_tokens": null, "request_id": "20261209000416492385063rGi2b0lc", "stage": "PA-medium-2", "status": 503, "tool_calls": 0}
+{"cached_tokens": null, "completion_tokens": null, "content_head": "", "content_len": 0, "created_cache_tokens": null, "effort": "max", "file": "results7/PA-max-2.json", "finish_reason": null, "prefix_label": "PA", "prompt_tokens": null, "reasoning_tokens": null, "request_id": "20261209000419378116281tfQ9YeUb", "stage": "PA-max-2", "status": 503, "tool_calls": 0}
+{"cached_tokens": null, "completion_tokens": null, "content_head": "", "content_len": 0, "created_cache_tokens": null, "effort": "medium", "file": "results7/PA-medium-3.json", "finish_reason": null, "prefix_label": "PA", "prompt_tokens": null, "reasoning_tokens": null, "request_id": "20261209000422231823948gqvYveAC", "stage": "PA-medium-3", "status": 503, "tool_calls": 0}
+{"cached_tokens": null, "completion_tokens": null, "content_head": "", "content_len": 0, "created_cache_tokens": null, "effort": "max", "file": "results7/PA-max-3.json", "finish_reason": null, "prefix_label": "PA", "prompt_tokens": null, "reasoning_tokens": null, "request_id": "2026120900042523430867777lZzz5t", "stage": "PA-max-3", "status": 503, "tool_calls": 0}
+### PB prefix=1e02ef298585254f5d411f9e50b7c3470e94187b18ecd1bc7a714a123a06be42
+{"cached_tokens": null, "completion_tokens": null, "content_head": "", "content_len": 0, "created_cache_tokens": null, "effort": "medium", "file": "results7/PB-warm-medium.json", "finish_reason": null, "prefix_label": "PB", "prompt_tokens": null, "reasoning_tokens": null, "request_id": "20261209000428417863986SLGoF8bp", "stage": "PB-warm-medium", "status": 429, "tool_calls": 0}
+{"cached_tokens": 0, "completion_tokens": 220, "content_head": "", "content_len": 0, "created_cache_tokens": null, "effort": "medium", "file": "results7/PB-medium-1.json", "finish_reason": "length", "prefix_label": "PB", "prompt_tokens": 6421, "reasoning_tokens": null, "request_id": "20261209000633157710031Bk6LHf1D", "stage": "PB-medium-1", "status": 200, "tool_calls": 0}
+{"cached_tokens": 6420, "completion_tokens": 220, "content_head": "**Attempted:** Read `/home/bitnom/Code/example-service/src/service/queue/consumer.go` and `consumer_test.go`, then ran `go test ./src/service/queue/ -run TestCo", "content_len": 380, "created_cache_tokens": null, "effort": "high", "file": "results7/PB-high-1.json", "finish_reason": "length", "prefix_label": "PB", "prompt_tokens": 6421, "reasoning_tokens": null, "request_id": "20261209000722517362167PU5EQCa2", "stage": "PB-high-1", "status": 200, "tool_calls": 0}
+{"cached_tokens": 6420, "completion_tokens": 220, "content_head": "Attempted: read the consumer and its test, then ran `go test ./src/service/queue/ -run TestConsumer -count=1`.  Failed: two tests. - `TestConsumerRedelivery`: \"", "content_len": 859, "created_cache_tokens": null, "effort": "medium", "file": "results7/PB-medium-2.json", "finish_reason": "stop", "prefix_label": "PB", "prompt_tokens": 6421, "reasoning_tokens": null, "request_id": "202612090008057960756865tVkeVj0", "stage": "PB-medium-2", "status": 200, "tool_calls": 0}
+{"cached_tokens": 6420, "completion_tokens": 220, "content_head": "", "content_len": 0, "created_cache_tokens": null, "effort": "high", "file": "results7/PB-high-2.json", "finish_reason": "length", "prefix_label": "PB", "prompt_tokens": 6421, "reasoning_tokens": null, "request_id": "20261209000934162148648pCrWe5BP", "stage": "PB-high-2", "status": 200, "tool_calls": 0}
+{"cached_tokens": 6420, "completion_tokens": 220, "content_head": "**Attempted:** Read `/home/bitnom/Code/example-service/src/service/queue/consumer.go` and `consumer_test.go`, then ran `go test ./src/service/queue/ -run TestCo", "content_len": 222, "created_cache_tokens": null, "effort": "medium", "file": "results7/PB-medium-3.json", "finish_reason": "length", "prefix_label": "PB", "prompt_tokens": 6421, "reasoning_tokens": null, "request_id": "202612090011049011818h4xAjjmw", "stage": "PB-medium-3", "status": 200, "tool_calls": 0}
+{"cached_tokens": 6420, "completion_tokens": 220, "content_head": "**Attempted:** Read `/home/bitnom/Code/example-service/src/service/queue/consumer.go` and `consumer_test.go`, then ran `go test ./src/service/queue/ -run TestCo", "content_len": 295, "created_cache_tokens": null, "effort": "high", "file": "results7/PB-high-3.json", "finish_reason": "length", "prefix_label": "PB", "prompt_tokens": 6421, "reasoning_tokens": null, "request_id": "20261209001231556976073OVFvlRm", "stage": "PB-high-3", "status": 200, "tool_calls": 0}
+### PN prefix=5058912ed6f52d1a1556b9bca9bd37a5fcb6b470ce3ad38fd7dcc7864b82b586
+{"cached_tokens": 0, "completion_tokens": 409, "content_head": "**Attempted:** Read `/home/bitnom/Code/example-service/src/service/queue/consumer.go` and `consumer_test.go`, then ran `go test ./src/service/queue/ -run TestCo", "content_len": 974, "created_cache_tokens": 6400, "effort": "medium", "file": "results7/PN-warm-medium.json", "finish_reason": "stop", "prefix_label": "PN", "prompt_tokens": 6417, "reasoning_tokens": 146, "request_id": "20261209001435194854810k4SIFee2", "stage": "PN-warm-medium", "status": 200, "tool_calls": 0}
+{"cached_tokens": 6400, "completion_tokens": 432, "content_head": "**Summary**  Read `/home/bitnom/Code/example-service/src/service/queue/consumer.go`: `Run` calls `IsProcessed`, then `handler`, then `MarkProcessed`. A redelive", "content_len": 885, "created_cache_tokens": 0, "effort": "medium", "file": "results7/PN-nodenial-1.json", "finish_reason": "stop", "prefix_label": "PN", "prompt_tokens": 6417, "reasoning_tokens": 193, "request_id": "202612090014419143412499wU2lOGg", "stage": "PN-nodenial-1", "status": 200, "tool_calls": 0}
+{"cached_tokens": 6400, "completion_tokens": 502, "content_head": "**Summary**  Read `/home/bitnom/Code/example-service/src/service/queue/consumer.go`: `Run` calls `IsProcessed`, then `handler`, then `MarkProcessed`. A redelive", "content_len": 919, "created_cache_tokens": 0, "effort": "medium", "file": "results7/PN-nodenial-2.json", "finish_reason": "stop", "prefix_label": "PN", "prompt_tokens": 6417, "reasoning_tokens": 259, "request_id": "20261209001448693654875WRdiJQEz", "stage": "PN-nodenial-2", "status": 200, "tool_calls": 0}
+{
+  "PA_medium": {
+    "n": 0,
+    "hits": 0,
+    "misses": 0
+  },
+  "PA_max": {
+    "n": 0,
+    "hits": 0,
+    "misses": 0
+  },
+  "PB_medium": {
+    "n": 3,
+    "hits": 2,
+    "misses": 1
+  },
+  "PB_high": {
+    "n": 3,
+    "hits": 3,
+    "misses": 0
+  }
+}
+summary written to /home/bitnom/.herdr/worktrees/pi-auto-compact-ft40/r-c6v4-deepseek/measurements/phase3-deepseek-cache/results7/summary.json

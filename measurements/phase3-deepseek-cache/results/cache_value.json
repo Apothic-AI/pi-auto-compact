@@ -1,0 +1,803 @@
+{
+  "note": "quota units are SubRouter platform units; 500000 units = 1 USD",
+  "hit_rows": {
+    "n": 44,
+    "sum_quota": 1156,
+    "sum_prompt_tokens": 281727,
+    "sum_cached_tokens": 274896,
+    "sum_completion_tokens": 10288,
+    "quota_per_1k_prompt_tokens": 4.1033,
+    "quota_per_1k_completion_tokens": 112.3639
+  },
+  "miss_rows": {
+    "n": 20,
+    "sum_quota": 523,
+    "sum_prompt_tokens": 115565,
+    "sum_cached_tokens": 0,
+    "sum_completion_tokens": 4057,
+    "quota_per_1k_prompt_tokens": 4.5256,
+    "quota_per_1k_completion_tokens": 128.913
+  },
+  "matched_pair_continuation": {
+    "cold_quota": 28,
+    "warm_quota": 26,
+    "same_prompt_tokens": true,
+    "same_completion_tokens": true,
+    "saving_quota_units": 2,
+    "saving_pct_of_cold_request": 7.14
+  },
+  "price_fields_observed": {
+    "input": null,
+    "cache_read": null
+  },
+  "rows": [
+    {
+      "stage": "R1-continuation-warm",
+      "prompt": 6392,
+      "cached": 0,
+      "completion": 220,
+      "quota": 28,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R2-continuation-repeat",
+      "prompt": 6392,
+      "cached": 6272,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R3-continuation-tailB",
+      "prompt": 6405,
+      "cached": 6272,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R4-summarise",
+      "prompt": 6420,
+      "cached": 6272,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R5-summarise-repeat",
+      "prompt": 6420,
+      "cached": 6400,
+      "completion": 219,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R6-summarise-toolchoice-none",
+      "prompt": 6420,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R7-different-prefix-control",
+      "prompt": 6393,
+      "cached": 0,
+      "completion": 120,
+      "quota": 27,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R8-summarise-empty-tools",
+      "prompt": 5699,
+      "cached": 256,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R9-summarise-effort-max",
+      "prompt": 6420,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "shape",
+      "prompt": 37,
+      "cached": 0,
+      "completion": 8,
+      "quota": 1,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R10-medium-repeat",
+      "prompt": 6420,
+      "cached": 6400,
+      "completion": 207,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R11-effort-max-repeat",
+      "prompt": 6420,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R12-effort-high",
+      "prompt": 6420,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R13-effort-high-repeat",
+      "prompt": 6420,
+      "cached": 6400,
+      "completion": 210,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R14-toolchoice-none-budget900",
+      "prompt": 6420,
+      "cached": 6400,
+      "completion": 411,
+      "quota": 29,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "R15-summarise-stream",
+      "prompt": 6420,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "C1-fresh-medium",
+      "prompt": 6422,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "C2-fresh-max",
+      "prompt": 6422,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "C3-fresh-max-repeat",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "C4-fresh-low",
+      "prompt": 6422,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "D1-p2-high",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 215,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "D3-p3-high",
+      "prompt": 6423,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "D4-p2-xhigh",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 198,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "D5-summarise-no-denial",
+      "prompt": 6416,
+      "cached": 6272,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "D6-summarise-no-denial-repeat",
+      "prompt": 6416,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "D7-continuation-toolchoice-none",
+      "prompt": 6394,
+      "cached": 6272,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "E1-p4-high-cold",
+      "prompt": 6421,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "E2-p4-medium",
+      "prompt": 6421,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "E3-p4-high",
+      "prompt": 6421,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "E4-p4-medium-again",
+      "prompt": 6421,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "F1-p5-max-cold",
+      "prompt": 6421,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "F2-p5-high",
+      "prompt": 6421,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "F3-p5-max",
+      "prompt": 6421,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "G1-p6-medium-cold",
+      "prompt": 6421,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "G2-p6-medium",
+      "prompt": 6421,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "G4-p6-low",
+      "prompt": 6421,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "G5-p6-medium",
+      "prompt": 6421,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H0-warm-cold",
+      "prompt": 6422,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H1-id-01",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H1-id-02",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H1-id-03",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H1-id-04",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H1-id-05",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H1-id-06",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 214,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H2-id-01",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 205,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H2-id-02",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H2-id-03",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H2-id-04",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H2-id-05",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "H2-id-06",
+      "prompt": 6422,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "PB-high-1",
+      "prompt": 6421,
+      "cached": 6420,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "PB-high-2",
+      "prompt": 6421,
+      "cached": 6420,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "PB-high-3",
+      "prompt": 0,
+      "cached": 0,
+      "completion": 0,
+      "quota": 0,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "PB-medium-1",
+      "prompt": 6421,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "PB-medium-2",
+      "prompt": 6421,
+      "cached": 6420,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "PB-medium-3",
+      "prompt": 6421,
+      "cached": 6420,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "PN-nodenial-1",
+      "prompt": 6417,
+      "cached": 6400,
+      "completion": 432,
+      "quota": 30,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "PN-nodenial-2",
+      "prompt": 6417,
+      "cached": 6400,
+      "completion": 502,
+      "quota": 31,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "PN-warm-medium",
+      "prompt": 6417,
+      "cached": 0,
+      "completion": 409,
+      "quota": 32,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "M0-warm-medium-cold",
+      "prompt": 6424,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "M1-medium",
+      "prompt": 6424,
+      "cached": 6400,
+      "completion": 215,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "M2-medium",
+      "prompt": 6424,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "X1-max",
+      "prompt": 6424,
+      "cached": 0,
+      "completion": 220,
+      "quota": 29,
+      "hit": false,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    },
+    {
+      "stage": "X2-max",
+      "prompt": 6424,
+      "cached": 6400,
+      "completion": 220,
+      "quota": 26,
+      "hit": true,
+      "price_fields": {
+        "input": null,
+        "cache_read": null
+      }
+    }
+  ]
+}

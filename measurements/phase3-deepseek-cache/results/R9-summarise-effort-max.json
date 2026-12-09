@@ -1,0 +1,265 @@
+{
+  "cached_tokens_details": 0,
+  "content": "",
+  "elapsed_ms": 14059,
+  "finish_reason": "length",
+  "id": "chatcmpl-8d7d17d6832c1014",
+  "model_echo": "deepseek-4.1-flash",
+  "prompt_cache_hit_tokens": null,
+  "prompt_cache_miss_tokens": null,
+  "raw_head_on_error": null,
+  "reasoning_content_present": false,
+  "request": {
+    "max_tokens": 220,
+    "messages": [
+      {
+        "content": "You are a coding agent working in the repository at /home/bitnom/Code/example-service.\nSession nonce: p3-2026-12-08-a\n\nOperating rules:\n- Read before you write. Prefer the smallest change that makes the failing check pass.\n- Every claim about the code must come from a read, a command or a test result, never from memory.\n- Run the narrowest check that can fail before running the full suite.\n- Never run a package install or a network fetch without saying why in one line.\n- If a test fails twice for the same reason, stop and name the alternative you will try next.\n- Report file paths as absolute paths. Quote exact error text rather than paraphrasing it.\n- Do not add attribution trailers to commits. Do not rewrite history on a shared branch.\n- When a command can block, background it and keep working.\n- Prefer deterministic checks over judgement calls when both are available.\n- Keep responses short; the operator reads the diff, not the prose.\n\nRepository layout notes:\n  src/service/        request handlers and the queue consumer\n  src/service/queue/  durable queue with at-least-once delivery\n  test/               unit tests, one file per module\n  scripts/            operator tooling; not imported by the service\n\nKnown constraints:\n- The queue consumer must remain idempotent under redelivery.\n- The public handler may not block for more than 200 ms.\n- Errors are wrapped as ServiceError with an operation label; never raise bare Exception.\n",
+        "role": "system"
+      },
+      {
+        "content": "The queue consumer test is failing on redelivery. Find out why and fix it.",
+        "role": "user"
+      },
+      {
+        "content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"path\": \"/home/bitnom/Code/example-service/src/service/queue/consumer.go\"}",
+              "name": "read"
+            },
+            "id": "call_read_1",
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "content": "package queue\n\nimport (\n\t\"context\"\n\t\"errors\"\n\t\"fmt\"\n\t\"time\"\n\n\t\"example/service/internal/store\"\n)\n\n// Consumer drains the durable queue. Delivery is at-least-once, so every\n// handler invocation must be idempotent: the same message id may arrive\n// twice, and the second arrival must be a no-op rather than a duplicate\n// side effect. The store exposes MarkProcessed/IsProcessed for that purpose.\ntype Consumer struct {\n\tstore    store.Store\n\thandler  Handler\n\tinterval time.Duration\n\tseen     map[string]struct{}\n}\n\n// Handler processes one message. It must be safe to call more than once for\n// the same message id; the consumer does not deduplicate before calling it.\ntype Handler func(ctx context.Context, msg store.Message) error\n\nfunc New(s store.Store, h Handler) *Consumer {\n\treturn &Consumer{store: s, handler: h, interval: 250 * time.Millisecond, seen: map[string]struct{}{}}\n}\n\n// Run polls until ctx is cancelled. A handler error is retried with backoff\n// and never dropped: losing a message is worse than processing it twice.\nfunc (c *Consumer) Run(ctx context.Context) error {\n\tbackoff := 100 * time.Millisecond\n\tfor {\n\t\tselect {\n\t\tcase <-ctx.Done():\n\t\t\treturn ctx.Err()\n\t\tdefault:\n\t\t}\n\n\t\tmsgs, err := c.store.Lease(ctx, 32)\n\t\tif err != nil {\n\t\t\tif errors.Is(err, store.ErrEmpty) {\n\t\t\t\ttime.Sleep(c.interval)\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\treturn fmt.Errorf(\"lease: %w\", err)\n\t\t}\n\n\t\tfor _, msg := range msgs {\n\t\t\tif done, err := c.store.IsProcessed(ctx, msg.ID); err != nil {\n\t\t\t\treturn fmt.Errorf(\"is_processed %s: %w\", msg.ID, err)\n\t\t\t} else if done {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif err := c.handler(ctx, msg); err != nil {\n\t\t\t\ttime.Sleep(backoff)\n\t\t\t\tif backoff < 5*time.Second {\n\t\t\t\t\tbackoff *= 2\n\t\t\t\t}\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tbackoff = 100 * time.Millisecond\n\t\t\tif err := c.store.MarkProcessed(ctx, msg.ID); err != nil {\n\t\t\t\treturn fmt.Errorf(\"mark_processed %s: %w\", msg.ID, err)\n\t\t\t}\n\t\t}\n\t}\n}\n\n// ---- numbered lines to reach realistic size ----\n// line 0001: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0002: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0003: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0004: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0005: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0006: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0007: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0008: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0009: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0010: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0011: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0012: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0013: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0014: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0015: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0016: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0017: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0018: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0019: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0020: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0021: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0022: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0023: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0024: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0025: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0026: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0027: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0028: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0029: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0030: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0031: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0032: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0033: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0034: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0035: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0036: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0037: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0038: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0039: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0040: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0041: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0042: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0043: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0044: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0045: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0046: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0047: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0048: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0049: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0050: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0051: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0052: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0053: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0054: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0055: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0056: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0057: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0058: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0059: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0060: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0061: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0062: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0063: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0064: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0065: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0066: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0067: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0068: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0069: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0070: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0071: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0072: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0073: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0074: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0075: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0076: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0077: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0078: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0079: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0080: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0081: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0082: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0083: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0084: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0085: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0086: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0087: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0088: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0089: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0090: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0091: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0092: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0093: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0094: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0095: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0096: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0097: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0098: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0099: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0100: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0101: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0102: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0103: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0104: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0105: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0106: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0107: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0108: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0109: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0110: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0111: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0112: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0113: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.\n// line 0114: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 3 for the contract this line restates.\n// line 0115: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 4 for the contract this line restates.\n// line 0116: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 5 for the contract this line restates.\n// line 0117: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 6 for the contract this line restates.\n// line 0118: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 7 for the contract this line restates.\n// line 0119: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 1 for the contract this line restates.\n// line 0120: the queue consumer must stay idempotent under redelivery; see docs/queue.md section 2 for the contract this line restates.",
+        "role": "tool",
+        "tool_call_id": "call_read_1"
+      },
+      {
+        "content": "The consumer checks IsProcessed before calling the handler, but it only calls MarkProcessed after a successful handler return. A redelivery arriving between those two points re-invokes the handler. Let me see the test.",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"path\": \"/home/bitnom/Code/example-service/src/service/queue/consumer_test.go\"}",
+              "name": "read"
+            },
+            "id": "call_read_2",
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "content": "func TestConsumerRedelivery(t *testing.T) {\n\t// leases msg-1 twice before the handler returns\n}\n",
+        "role": "tool",
+        "tool_call_id": "call_read_2"
+      },
+      {
+        "content": "",
+        "role": "assistant",
+        "tool_calls": [
+          {
+            "function": {
+              "arguments": "{\"command\": \"go test ./src/service/queue/ -run TestConsumer -count=1 2>&1\", \"description\": \"Run the queue consumer tests\"}",
+              "name": "bash"
+            },
+            "id": "call_bash_1",
+            "type": "function"
+          }
+        ]
+      },
+      {
+        "content": "$ go test ./src/service/queue/ -run TestConsumer -count=1\n--- FAIL: TestConsumerRedelivery (0.31s)\n    consumer_test.go:88: expected handler called once for msg-1, got 2\n    consumer_test.go:91: expected no error, got lease: context deadline exceeded\n--- FAIL: TestConsumerBackoff (0.12s)\n    consumer_test.go:143: expected backoff >= 200ms, got 100ms\nFAIL\nexit status 1\nFAIL\texample/service/src/service/queue\t0.523s\n",
+        "role": "tool",
+        "tool_call_id": "call_bash_1"
+      },
+      {
+        "content": "Right, so the window is between the check and the mark. Keep the fix minimal.",
+        "role": "user"
+      },
+      {
+        "content": "Do not call any tools. Summarise the conversation so far in at most 150 words: what was attempted, what failed and why, and the exact next step.",
+        "role": "user"
+      }
+    ],
+    "model": "deepseek-v4.1-flash-1017",
+    "reasoning_effort": "max",
+    "temperature": 0,
+    "tools": [
+      {
+        "function": {
+          "description": "Read the contents of a file, optionally a line range.",
+          "name": "read",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "limit": {
+                "description": "Maximum number of lines to return.",
+                "type": "integer"
+              },
+              "offset": {
+                "description": "First line to return (1-indexed).",
+                "type": "integer"
+              },
+              "path": {
+                "description": "Absolute path to the file.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "function"
+      },
+      {
+        "function": {
+          "description": "Replace an exact, unique block of text in a file.",
+          "name": "edit",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "edits": {
+                "description": "Ordered list of exact text replacements.",
+                "items": {
+                  "properties": {
+                    "newText": {
+                      "type": "string"
+                    },
+                    "oldText": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "oldText",
+                    "newText"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "path": {
+                "description": "Absolute path to the file.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "edits"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "function"
+      },
+      {
+        "function": {
+          "description": "Run a shell command and return its output and exit status.",
+          "name": "bash",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "command": {
+                "description": "Shell command to run.",
+                "type": "string"
+              },
+              "description": {
+                "description": "Short description of the command.",
+                "type": "string"
+              },
+              "run_in_background": {
+                "type": "boolean"
+              },
+              "timeout": {
+                "description": "Timeout in seconds.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "function"
+      },
+      {
+        "function": {
+          "description": "Search file contents for a regular expression.",
+          "name": "grep",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "context": {
+                "type": "integer"
+              },
+              "glob": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "pattern": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "pattern"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "function"
+      },
+      {
+        "function": {
+          "description": "Create or overwrite a file.",
+          "name": "write",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "content": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "content"
+            ],
+            "type": "object"
+          }
+        },
+        "type": "function"
+      }
+    ]
+  },
+  "response_headers_subset": {
+    "Date": "Tue, 08 Dec 2026 23:36:29 GMT",
+    "x-oneapi-request-id": "20261208233616377673087Lqq524ge"
+  },
+  "response_status": 200,
+  "stage": "R9-summarise-effort-max",
+  "tool_calls": null,
+  "usage": {
+    "completion_tokens": 220,
+    "completion_tokens_details": {
+      "reasoning_tokens": 220
+    },
+    "prompt_tokens": 6420,
+    "prompt_tokens_details": {
+      "cached_tokens": 0,
+      "created_cache_tokens": 6400,
+      "multimodal_tokens": null
+    },
+    "total_tokens": 6640
+  }
+}
