@@ -1,0 +1,1239 @@
+{
+  "n_probes_total": 76,
+  "n_probes_2xx": 64,
+  "n_probes_failed": 12,
+  "failed_breakdown": {
+    "HTTP 503": 9,
+    "HTTP 500": 2,
+    "HTTP 429": 1
+  },
+  "headline": [
+    {
+      "stage": "R1-continuation-warm",
+      "status": 200,
+      "prompt_tokens": 6392,
+      "cached_tokens": 0,
+      "created_cache_tokens": 6272,
+      "cache_hit_pct": 0.0,
+      "n_tool_calls": 1,
+      "finish": "tool_calls",
+      "content_len": 0,
+      "effort": "medium",
+      "n_tools": 5
+    },
+    {
+      "stage": "R2-continuation-repeat",
+      "status": 200,
+      "prompt_tokens": 6392,
+      "cached_tokens": 6272,
+      "created_cache_tokens": 0,
+      "cache_hit_pct": 98.12,
+      "n_tool_calls": 0,
+      "finish": "length",
+      "content_len": 0,
+      "effort": "medium",
+      "n_tools": 5
+    },
+    {
+      "stage": "R3-continuation-tailB",
+      "status": 200,
+      "prompt_tokens": 6405,
+      "cached_tokens": 6272,
+      "created_cache_tokens": 128,
+      "cache_hit_pct": 97.92,
+      "n_tool_calls": 1,
+      "finish": "tool_calls",
+      "content_len": 0,
+      "effort": "medium",
+      "n_tools": 5
+    },
+    {
+      "stage": "R4-summarise",
+      "status": 200,
+      "prompt_tokens": 6420,
+      "cached_tokens": 6272,
+      "created_cache_tokens": 128,
+      "cache_hit_pct": 97.69,
+      "n_tool_calls": 0,
+      "finish": "length",
+      "content_len": 344,
+      "effort": "medium",
+      "n_tools": 5
+    },
+    {
+      "stage": "R5-summarise-repeat",
+      "status": 200,
+      "prompt_tokens": 6420,
+      "cached_tokens": 6400,
+      "created_cache_tokens": 0,
+      "cache_hit_pct": 99.69,
+      "n_tool_calls": 0,
+      "finish": "stop",
+      "content_len": 851,
+      "effort": "medium",
+      "n_tools": 5
+    },
+    {
+      "stage": "R6-summarise-toolchoice-none",
+      "status": 200,
+      "prompt_tokens": 6420,
+      "cached_tokens": 6400,
+      "created_cache_tokens": 0,
+      "cache_hit_pct": 99.69,
+      "n_tool_calls": 0,
+      "finish": "length",
+      "content_len": 0,
+      "effort": "medium",
+      "n_tools": 5
+    },
+    {
+      "stage": "R8-summarise-empty-tools",
+      "status": 200,
+      "prompt_tokens": 5699,
+      "cached_tokens": 256,
+      "created_cache_tokens": 5376,
+      "cache_hit_pct": 4.49,
+      "n_tool_calls": 0,
+      "finish": "length",
+      "content_len": 0,
+      "effort": "medium",
+      "n_tools": 0
+    },
+    {
+      "stage": "R9-summarise-effort-max",
+      "status": 200,
+      "prompt_tokens": 6420,
+      "cached_tokens": 0,
+      "created_cache_tokens": 6400,
+      "cache_hit_pct": 0.0,
+      "n_tool_calls": 0,
+      "finish": "length",
+      "content_len": 0,
+      "effort": "max",
+      "n_tools": 5
+    },
+    {
+      "stage": "R7-different-prefix-control",
+      "status": 200,
+      "prompt_tokens": 6393,
+      "cached_tokens": 0,
+      "created_cache_tokens": 6272,
+      "cache_hit_pct": 0.0,
+      "n_tool_calls": 0,
+      "finish": "length",
+      "content_len": 0,
+      "effort": "medium",
+      "n_tools": 5
+    }
+  ],
+  "shared_prefix_comparison": {
+    "continuation_repeat_cached": 6272,
+    "continuation_other_tail_cached": 6272,
+    "summarise_first_use_cached": 6272,
+    "summarise_repeat_cached": 6400,
+    "summarise_tail_extra_tokens_vs_continuation_tail": 28,
+    "summarise_tail_extra_tokens_vs_other_continuation_tail": 15
+  },
+  "compliance": {
+    "n_summarise_calls": 10,
+    "n_with_tool_calls": 0,
+    "n_completed_summaries_finish_stop": 3,
+    "n_truncated_by_max_tokens": 7,
+    "tool_call_examples": [],
+    "n_with_denial_clause": 6,
+    "n_without_denial_clause": 2,
+    "without_denial_tool_calls": 0
+  },
+  "tool_choice": {
+    "continuation_without_tool_choice_tool_calls": [
+      1,
+      1
+    ],
+    "continuation_with_tool_choice_none_tool_calls": 0,
+    "continuation_with_tool_choice_none_cached": 6272,
+    "summarise_cached_without_tool_choice": 6272,
+    "summarise_cached_with_tool_choice_none": 6400,
+    "summarise_toolchoice_none_budget900_cached": 6400
+  },
+  "empty_tools_alternative": {
+    "prompt_tokens": 5699,
+    "cached_tokens": 256,
+    "cache_hit_pct": 4.49,
+    "tool_schema_token_cost": 721
+  },
+  "effort_bucket_model": {
+    "bucket_map_assumed": {
+      "medium": "B1",
+      "high": "B1",
+      "xhigh": "B1",
+      "max": "B2",
+      "low": "B3"
+    },
+    "n_predictions_scored": 60,
+    "n_correct": 59,
+    "n_contradicting": 1,
+    "contradictions": [
+      {
+        "prefix": "P6 (stage5, nonce p3-2026-12-08-eff7)",
+        "stage": "G2-p6-medium",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": true
+      }
+    ],
+    "rows": [
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R1-continuation-warm",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6272,
+        "prompt_tokens": 6392,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R2-continuation-repeat",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6272,
+        "created": 0,
+        "prompt_tokens": 6392,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R3-continuation-tailB",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6272,
+        "created": 128,
+        "prompt_tokens": 6405,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R4-summarise",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6272,
+        "created": 128,
+        "prompt_tokens": 6420,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R5-summarise-repeat",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6420,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R6-summarise-toolchoice-none",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6420,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R9-summarise-effort-max",
+        "effort": "max",
+        "bucket": "B2",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6420,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R10-medium-repeat",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6420,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R11-effort-max-repeat",
+        "effort": "max",
+        "bucket": "B2",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6420,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R12-effort-high",
+        "effort": "high",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6420,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R13-effort-high-repeat",
+        "effort": "high",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6420,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R14-toolchoice-none-budget900",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6420,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P (stage1/2, nonce p3-2026-12-08-a)",
+        "stage": "R15-summarise-stream",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6420,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P2 (stage3/4, nonce p3-2026-12-08-effortkey)",
+        "stage": "C1-fresh-medium",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P2 (stage3/4, nonce p3-2026-12-08-effortkey)",
+        "stage": "C2-fresh-max",
+        "effort": "max",
+        "bucket": "B2",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P2 (stage3/4, nonce p3-2026-12-08-effortkey)",
+        "stage": "C3-fresh-max-repeat",
+        "effort": "max",
+        "bucket": "B2",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P2 (stage3/4, nonce p3-2026-12-08-effortkey)",
+        "stage": "C4-fresh-low",
+        "effort": "low",
+        "bucket": "B3",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P2 (stage3/4, nonce p3-2026-12-08-effortkey)",
+        "stage": "D1-p2-high",
+        "effort": "high",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2",
+          "B3"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P2 (stage3/4, nonce p3-2026-12-08-effortkey)",
+        "stage": "D4-p2-xhigh",
+        "effort": "xhigh",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2",
+          "B3"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P2 (stage3/4, nonce p3-2026-12-08-effortkey)",
+        "stage": "D5-summarise-no-denial",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2",
+          "B3"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6272,
+        "created": 128,
+        "prompt_tokens": 6416,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P2 (stage3/4, nonce p3-2026-12-08-effortkey)",
+        "stage": "D6-summarise-no-denial-repeat",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2",
+          "B3"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6416,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P2 (stage3/4, nonce p3-2026-12-08-effortkey)",
+        "stage": "D7-continuation-toolchoice-none",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2",
+          "B3"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6272,
+        "created": 0,
+        "prompt_tokens": 6394,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P4 (stage5, nonce p3-2026-12-08-eff5)",
+        "stage": "E1-p4-high-cold",
+        "effort": "high",
+        "bucket": "B1",
+        "warm_buckets_before": [],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P4 (stage5, nonce p3-2026-12-08-eff5)",
+        "stage": "E2-p4-medium",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P4 (stage5, nonce p3-2026-12-08-eff5)",
+        "stage": "E3-p4-high",
+        "effort": "high",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P4 (stage5, nonce p3-2026-12-08-eff5)",
+        "stage": "E4-p4-medium-again",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P5 (stage5, nonce p3-2026-12-08-eff6)",
+        "stage": "F1-p5-max-cold",
+        "effort": "max",
+        "bucket": "B2",
+        "warm_buckets_before": [],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P5 (stage5, nonce p3-2026-12-08-eff6)",
+        "stage": "F2-p5-high",
+        "effort": "high",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B2"
+        ],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P5 (stage5, nonce p3-2026-12-08-eff6)",
+        "stage": "F3-p5-max",
+        "effort": "max",
+        "bucket": "B2",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P6 (stage5, nonce p3-2026-12-08-eff7)",
+        "stage": "G1-p6-medium-cold",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P6 (stage5, nonce p3-2026-12-08-eff7)",
+        "stage": "G2-p6-medium",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": true
+      },
+      {
+        "prefix": "P6 (stage5, nonce p3-2026-12-08-eff7)",
+        "stage": "G3-p6-low",
+        "effort": "low",
+        "bucket": "B3",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "miss",
+        "observed": "error",
+        "cached": null,
+        "created": null,
+        "prompt_tokens": null,
+        "status": 503,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P6 (stage5, nonce p3-2026-12-08-eff7)",
+        "stage": "G4-p6-low",
+        "effort": "low",
+        "bucket": "B3",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P6 (stage5, nonce p3-2026-12-08-eff7)",
+        "stage": "G5-p6-medium",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B3"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "PB (stage7)",
+        "stage": "PB-warm-medium",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [],
+        "predicted": "miss",
+        "observed": "error",
+        "cached": null,
+        "created": null,
+        "prompt_tokens": null,
+        "status": 429,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "PB (stage7)",
+        "stage": "PB-medium-1",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": null,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "PB (stage7)",
+        "stage": "PB-high-1",
+        "effort": "high",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6420,
+        "created": null,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "PB (stage7)",
+        "stage": "PB-medium-2",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6420,
+        "created": null,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "PB (stage7)",
+        "stage": "PB-high-2",
+        "effort": "high",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6420,
+        "created": null,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "PB (stage7)",
+        "stage": "PB-medium-3",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6420,
+        "created": null,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "PB (stage7)",
+        "stage": "PB-high-3",
+        "effort": "high",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6420,
+        "created": null,
+        "prompt_tokens": 6421,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "PN (stage7, no denial clause)",
+        "stage": "PN-warm-medium",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6417,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "PN (stage7, no denial clause)",
+        "stage": "PN-nodenial-1",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6417,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "PN (stage7, no denial clause)",
+        "stage": "PN-nodenial-2",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6417,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P7 (stage8, nonce p3-2026-12-08-effort-rerun)",
+        "stage": "M0-warm-medium-cold",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6424,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P7 (stage8, nonce p3-2026-12-08-effort-rerun)",
+        "stage": "M1-medium",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6424,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P7 (stage8, nonce p3-2026-12-08-effort-rerun)",
+        "stage": "X1-max",
+        "effort": "max",
+        "bucket": "B2",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6424,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P7 (stage8, nonce p3-2026-12-08-effort-rerun)",
+        "stage": "M2-medium",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6424,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P7 (stage8, nonce p3-2026-12-08-effort-rerun)",
+        "stage": "X2-max",
+        "effort": "max",
+        "bucket": "B2",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6424,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P7 (stage8, nonce p3-2026-12-08-effort-rerun)",
+        "stage": "M3-medium",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "error",
+        "cached": null,
+        "created": null,
+        "prompt_tokens": null,
+        "status": 503,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P7 (stage8, nonce p3-2026-12-08-effort-rerun)",
+        "stage": "X3-max",
+        "effort": "max",
+        "bucket": "B2",
+        "warm_buckets_before": [
+          "B1",
+          "B2"
+        ],
+        "predicted": "hit",
+        "observed": "error",
+        "cached": null,
+        "created": null,
+        "prompt_tokens": null,
+        "status": 500,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H0-warm-cold",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [],
+        "predicted": "miss",
+        "observed": "miss",
+        "cached": 0,
+        "created": 6400,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H1-id-01",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H1-id-02",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H1-id-03",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H1-id-04",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H1-id-05",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H1-id-06",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H2-id-01",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H2-id-02",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H2-id-03",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H2-id-04",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H2-id-05",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      },
+      {
+        "prefix": "P8 (stage6, nonce p3-2026-12-08-missfloor)",
+        "stage": "H2-id-06",
+        "effort": "medium",
+        "bucket": "B1",
+        "warm_buckets_before": [
+          "B1"
+        ],
+        "predicted": "hit",
+        "observed": "hit",
+        "cached": 6400,
+        "created": 0,
+        "prompt_tokens": 6422,
+        "status": 200,
+        "contradicts_model": false
+      }
+    ]
+  },
+  "identical_repeat_control": {
+    "short_spacing_2s": {
+      "n": 6,
+      "hits": 6
+    },
+    "long_spacing_12s": {
+      "n": 6,
+      "hits": 6
+    }
+  },
+  "appended_instruction_tokens": {
+    "vs_short_continuation_tail": 28,
+    "vs_other_continuation_tail": 15,
+    "cached_region_identical_across_shapes": true
+  }
+}

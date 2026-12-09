@@ -1,0 +1,43 @@
+{
+  "cached_tokens_details": 0,
+  "content": "",
+  "elapsed_ms": 2372,
+  "finish_reason": "length",
+  "id": "chatcmpl-8b9b946bd7b29268",
+  "model_echo": "deepseek-4.1-flash",
+  "prompt_cache_hit_tokens": null,
+  "prompt_cache_miss_tokens": null,
+  "raw_head_on_error": null,
+  "reasoning_content_present": false,
+  "request": {
+    "max_tokens": 8,
+    "messages": [
+      {
+        "content": "Reply with the single word: ok",
+        "role": "user"
+      }
+    ],
+    "model": "deepseek-v4.1-flash-1017",
+    "temperature": 0
+  },
+  "response_headers_subset": {
+    "Date": "Tue, 08 Dec 2026 23:34:25 GMT",
+    "x-oneapi-request-id": "20261208233424648493009haIGBop"
+  },
+  "response_status": 200,
+  "stage": "shape",
+  "tool_calls": null,
+  "usage": {
+    "completion_tokens": 8,
+    "completion_tokens_details": {
+      "reasoning_tokens": 8
+    },
+    "prompt_tokens": 37,
+    "prompt_tokens_details": {
+      "cached_tokens": 0,
+      "created_cache_tokens": 0,
+      "multimodal_tokens": null
+    },
+    "total_tokens": 45
+  }
+}
