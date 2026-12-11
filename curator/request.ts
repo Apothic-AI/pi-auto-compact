@@ -24,6 +24,7 @@
  */
 import { createHash } from "node:crypto";
 import type { Message } from "@earendil-works/pi-ai/compat";
+import { standardInstructionAddendum, standardSectionsBlock } from "./summary-standard.ts";
 
 /**
  * Bump when the instruction text changes. A prepared candidate carries this
@@ -67,6 +68,7 @@ const PREFIX_NOTE =
 export function historyInstruction(input: {
 	update: boolean;
 	customInstructions?: string;
+	standard?: boolean;
 }): string {
 	const body = input.update
 		? "The conversation begins with an earlier checkpoint. UPDATE it: keep what is still true, add new progress, decisions, exact values and constraints, and mark anything this conversation shows to be superseded."
@@ -81,31 +83,37 @@ export function historyInstruction(input: {
 		PREFIX_NOTE,
 		"",
 		"Use these sections exactly:",
-		CHECKPOINT_SECTIONS,
+		input.standard ? standardSectionsBlock() : CHECKPOINT_SECTIONS,
 		"",
 		"Only state what is present in the conversation above. Do not infer or invent later work. Prefer exact copied values over paraphrases; an omission is safer than a plausible-looking wrong value.",
+		...(input.standard ? ["", standardInstructionAddendum()] : []),
 		...(custom ? ["", `Additional focus: ${custom}`] : []),
 	].join("\n");
 }
 
 /** The instruction for the split-turn prefix summary Pi would otherwise make second. */
-export function turnPrefixInstruction(customInstructions?: string): string {
+export function turnPrefixInstruction(customInstructions?: string, standard = false): string {
 	const custom = customInstructions?.trim();
 	return [
 		"The messages above are an ongoing conversation. A checkpoint will be placed after the EARLIER part of the current turn; the later messages are kept verbatim and do not need to be reconstructed.",
 		"Create a concise checkpoint of the user's request and the progress shown above. Do NOT continue the conversation. Do NOT call any tools. Reply with the checkpoint text only.",
 		"",
 		"Use these sections exactly:",
-		"## Original Request",
-		"[What did the user ask for?]",
-		"",
-		"## Progress So Far",
-		"- [Key decisions and work completed in these messages]",
-		"",
-		"## Context Needed to Continue",
-		"- [Information from these messages needed to understand the later work]",
-		"",
+		...(standard
+			? [standardSectionsBlock()]
+			: [
+					"## Original Request",
+					"[What did the user ask for?]",
+					"",
+					"## Progress So Far",
+					"- [Key decisions and work completed in these messages]",
+					"",
+					"## Context Needed to Continue",
+					"- [Information from these messages needed to understand the later work]",
+					"",
+				]),
 		"Only summarize information explicitly present above. Do not infer or recreate later messages.",
+		...(standard ? ["", standardInstructionAddendum()] : []),
 		...(custom ? ["", `Additional focus: ${custom}`] : []),
 	].join("\n");
 }

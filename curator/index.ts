@@ -93,4 +93,65 @@ export {
 	type ShrinkInput,
 	type ShrinkVerdict,
 } from "./failure.ts";
+export {
+	DEFAULT_GATE_CONFIG,
+	evaluateGate,
+	type GateConfig,
+	type GateInput,
+	type GateVerdict,
+	type GateFailure,
+	type GateShadow,
+	type GateCheckId,
+} from "./gate.ts";
+export {
+	DEFAULT_EDIT_LEDGER_CONFIG,
+	applyEditToState,
+	createEditLedgerEntry,
+	digestText,
+	parseEditLedgerEntries,
+	revertEditFromLedger,
+	serializeEditLedgerEntry,
+	type EditLedgerConfig,
+	type EditLedgerEntry,
+	type CreateEditInput,
+} from "./edit-ledger.ts";
+export {
+	AgencyMeter,
+	DEFAULT_AGENCY_CONFIG,
+	evaluateAgency,
+	normaliseTier,
+	type AgencyConfig,
+	type AgencyInput,
+	type AgencyVerdict,
+	type SummariserTier,
+} from "./agency.ts";
+export {
+	DEFAULT_HOOKS_CONFIG,
+	archiveFileName,
+	augmentCustomInstructions,
+	augmentTreeInstructions,
+	normaliseHooksConfig,
+	planPreCompact,
+	postCompactPlan,
+	resolveSummariseBudget,
+	type HooksConfig,
+	type PreCompactPlan,
+} from "./hooks.ts";
+export {
+	DEFAULT_SUMMARY_STANDARD_CONFIG,
+	STANDARD_PROMPT_VERSION,
+	STANDARD_SECTIONS,
+	standardInstructionAddendum,
+	standardSectionsBlock,
+	type SummaryStandardConfig,
+} from "./summary-standard.ts";
+export {
+	UNVERIFIED_HEADING,
+	distinctiveTerms,
+	extractUncertainItems,
+	findHardenedUncertainty,
+	splitUnverifiedSection,
+	type HardenedUncertainty,
+	type UncertainItem,
+} from "./uncertainty.ts";
 export * from "./types.ts";

@@ -78,6 +78,10 @@ function makePi(): MockPi {
 		) {
 			commands.set(name, def);
 		},
+		sentMessages: [] as Array<{ message: any; options: any }>,
+		sendMessage(message: any, options: any) {
+			(pi.sentMessages as Array<{ message: any; options: any }>).push({ message, options });
+		},
 		// Pi serves the merged global+project settings from disk; the tests only
 		// ever write the global one.
 		getSettings(): Record<string, unknown> {
@@ -119,6 +123,13 @@ function install(pi: MockPi) {
 				.map((h) => h({ compactionEntry: {}, fromExtension: false, reason: "manual", willRetry: false }, ctx)),
 		fireToolCall: (ctx: any, toolName = "bash") =>
 			pi.events.get("tool_call")!.map((h) => h({ toolName, input: {} }, ctx)),
+		fireSessionBeforeTree: async (event: any, ctx: any) => {
+			const handlers = pi.events.get("session_before_tree") ?? [];
+			const results = [];
+			for (const handler of handlers) results.push(await handler(event, ctx));
+			return results[0];
+		},
+		sentMessages: () => (pi.pi as any).sentMessages as Array<{ message: any; options: any }>,
 		fireModelSelect: (ctx: any) =>
 			pi.events
 				.get("model_select")!
@@ -1846,6 +1857,197 @@ test("phase4 /compact-summary reports reinject/trigger/failure switches and the 
 		await pi.command("compact-summary").handler("", h.ctx);
 		assert.match(h.notifies.at(-1)!.text, /phase4 reinject ON · trigger ON · failure ON/);
 		assert.match(h.notifies.at(-1)!.text, /curator breaker attempts 0/);
+	} finally {
+		writeConfig({ threshold: 78 });
+	}
+});
+
+
+// --- Phase 5 (swarm-c6v4.7): forced extension-level arms --------------------
+// Pure arms live in test/curator-phase5.ts; these drive the real turn_end,
+// session_before_compact, session_before_tree and session_compact wiring.
+
+function phase5Stream(texts: string[], calls: { count: number }, captured?: Array<{ context: any; options: any }>) {
+	return (_model: any, context: any, options: any) => {
+		captured?.push({ context, options });
+		const text = texts[Math.min(calls.count, texts.length - 1)]!;
+		calls.count += 1;
+		const stream = createAssistantMessageEventStream();
+		const msg = makeAssistantResponse(text);
+		stream.push({ type: "start", partial: msg });
+		stream.push({ type: "done", reason: "stop", message: msg });
+		return stream;
+	};
+}
+
+function phase5PinEntries() {
+	return makeBoundaryContextEntries([
+		{ id: "e1", role: "user", text: "\"pin\": \"v1.4.0-apothic.1\"\nold prompt " + "a".repeat(20_000) },
+		{ id: "e2", role: "assistant", text: "\"pin\": \"v1.4.0-apothic.2\" updated", toolCallId: "c1" },
+		{ id: "e3", role: "toolResult", text: "t".repeat(40_000), toolCallId: "c1" },
+		{ id: "e4", role: "user", text: "keep turn " + "b".repeat(4_000) },
+		{ id: "e5", role: "assistant", text: "calling tool", toolCallId: "c2" },
+		{ id: "e6", role: "toolResult", text: "tool output", toolCallId: "c2" },
+	]);
+}
+
+async function phase5Turn(pi: any, ctx: any, turnIndex: number, contextEntries: any = phase5PinEntries()) {
+	const [res] = await pi.fireTurnEnd(ctx, {
+		outcome: "completed",
+		turnIndex,
+		toolResults: [{ role: "toolResult" }],
+		entries: [],
+		context: { contextEntries, pendingMessages: [] },
+	});
+	return res;
+}
+
+test("phase5 gate: superseded-as-active rejected, bounded retry recovers, ledger records verdicts (swarm-c6v4.7)", async () => {
+	writeConfig({
+		threshold: 78,
+		exactness: { enabled: true },
+		gate: { enabled: true, maxAttempts: 2, failClosedOnExhaustion: false },
+		editLedger: { enabled: true },
+	});
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 }, retry: { enabled: false } });
+	try {
+		const pi = install(makePi());
+		const calls = { count: 0 };
+		const h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			streamSimple: phase5Stream(["The pin is v1.4.0-apothic.1.", "The pin is v1.4.0-apothic.2. Work continues."], calls),
+		});
+		const res = await phase5Turn(pi, h.ctx, 1);
+		assert.equal(calls.count, 2, "gate rejection burns exactly one bounded retry");
+		assert.equal(res.entries[0].type, "compaction", "recovered candidate checkpoints");
+		const ledgerFile = join(agentDir, "pi-auto-compact-edit-ledger.jsonl");
+		assert.ok(existsSync(ledgerFile), "edit ledger file written");
+		const ledger = readFileSync(ledgerFile, "utf8");
+		assert.match(ledger, /"kind":"acceptance-gate"/);
+		assert.match(ledger, /superseded-as-active/, "rejection names the failed check");
+		assert.match(ledger, /gate accepted/, "recovery verdict recorded");
+		assert.match(ledger, /The pin is v1\.4\.0-apothic\.1\./, "ledger carries the rejected before-text");
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("phase5 gate: fail-closed exhaustion applies nothing and names the failure (swarm-c6v4.7)", async () => {
+	writeConfig({
+		threshold: 78,
+		exactness: { enabled: true },
+		gate: { enabled: true, maxAttempts: 1, failClosedOnExhaustion: true },
+		standard: { enabled: true },
+	});
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 }, retry: { enabled: false } });
+	try {
+		const pi = install(makePi());
+		const calls = { count: 0 };
+		const h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			streamSimple: phase5Stream(["The pin is v1.4.0-apothic.1."], calls),
+		});
+		const res = await phase5Turn(pi, h.ctx, 1);
+		assert.equal(res, undefined, "fail-closed applies no checkpoint");
+		assert.equal(calls.count, 1);
+		assert.equal(h.statuses.at(-1), "mid-run compact failed");
+		assert.match(h.notifies.at(-1)!.text, /acceptance gate and fail-closed/);
+		assert.match(h.notifies.at(-1)!.text, /superseded-as-active/);
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("phase5 agency: stuck lane is suppressed before any summary call (swarm-c6v4.7)", async () => {
+	writeConfig({ threshold: 78, agency: { enabled: true } });
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 }, retry: { enabled: false } });
+	try {
+		const pi = install(makePi());
+		const calls = { count: 0 };
+		const h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			streamSimple: phase5Stream(["should never be produced"], calls),
+		});
+		const entries = makeBoundaryContextEntries([
+			{ id: "e1", role: "user", text: "Error: first failure\nError: second failure\nException: third failure\nold prompt " + "a".repeat(20_000) },
+			{ id: "e2", role: "assistant", text: "calling tool", toolCallId: "c1" },
+			{ id: "e3", role: "toolResult", text: "t".repeat(40_000), toolCallId: "c1" },
+			{ id: "e4", role: "user", text: "keep turn " + "b".repeat(4_000) },
+			{ id: "e5", role: "assistant", text: "calling tool", toolCallId: "c2" },
+			{ id: "e6", role: "toolResult", text: "tool output", toolCallId: "c2" },
+		]);
+		const res = await phase5Turn(pi, h.ctx, 1, entries);
+		assert.equal(res, undefined, "suppressed: no compaction draft");
+		assert.equal(calls.count, 0, "suppression happens before any summary call");
+		assert.equal(h.statuses.at(-1), "compact deferred by agency rubric");
+		assert.match(h.notifies.at(-1)!.text, /suppressed by tiered agency.*mid-stuck-state/);
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("phase5 hooks+standard: archive written, preservation and standard clauses reach the summariser (swarm-c6v4.7)", async () => {
+	const summary = ["## Original Request", "- do the work", "", "## Errors and Fixes", "- none", "", "## Completed Actions", "1. 2026-12-11 edited curator/gate.ts:124", "", "## Active State", "- cwd: unknown", "", "## Decisions and Constraints", "- none", "", "## UNVERIFIED", "- none", "", "## Current Work", "- working", "", "## Open Work and Next Step", "- \"continue\""].join("\n");
+	writeConfig({
+		threshold: 78,
+		standard: { enabled: true },
+		hooks: { enabled: true, archiveDir: "phase5-archive", summariseMaxOutputTokens: 12345, summariseDeadlineMs: 60000 },
+	});
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 }, retry: { enabled: false } });
+	try {
+		const pi = install(makePi());
+		const calls = { count: 0 };
+		const captured: Array<{ context: any; options: any }> = [];
+		const h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			streamSimple: phase5Stream([summary], calls, captured),
+		});
+		const res = await phase5Turn(pi, h.ctx, 1);
+		assert.equal(res.entries[0].type, "compaction");
+		const promptJson = JSON.stringify(captured[0]!.context);
+		assert.match(promptJson, /Preservation instruction/, "deterministic preservation instruction injected");
+		assert.match(promptJson, /CONTENT STANDARD/, "summary standard addendum injected");
+		assert.match(promptJson, /EPISTEMIC STANCE/, "epistemic stance clause injected");
+		const archiveDir = join(agentDir, "phase5-archive");
+		assert.ok(existsSync(archiveDir), "pre-compact archive dir created");
+		const files = (await import("node:fs")).readdirSync(archiveDir).filter((f: string) => f.endsWith(".jsonl"));
+		assert.equal(files.length, 1, "exactly one archive file");
+		const archive = JSON.parse(readFileSync(join(archiveDir, files[0]!), "utf8"));
+		assert.equal(archive.boundary, "turn_end");
+		assert.match(archive.archiveText, /v1\.4\.0-apothic\.1/, "archive carries the region verbatim");
+		assert.match(archive.instruction, /ACTIVE pin: v1\.4\.0-apothic\.2/, "archive instruction names the active value");
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("phase5 hooks: post-compact reinjects standing state, tree plan appends only, status reports switches (swarm-c6v4.7)", async () => {
+	writeConfig({
+		threshold: 78,
+		hooks: { enabled: true, postCompact: true, planAugment: true },
+		reinject: { enabled: true, standingInstructions: ["Run tests before landing."] },
+		agency: { enabled: true },
+	});
+	try {
+		const pi = install(makePi());
+		const h = makeCtx({ usage: { tokens: 800_000, contextWindow: 1_000_000 } });
+		pi.fireSessionCompact(h.ctx);
+		const sent = pi.sentMessages();
+		assert.equal(sent.length, 1, "authoritative state re-injected exactly once");
+		assert.equal(sent[0]!.message.customType, "pi-auto-compact/authoritative-state");
+		assert.match(sent[0]!.message.content, /Run tests before landing\./);
+		const tree = await pi.fireSessionBeforeTree({ preparation: { customInstructions: "caller plan" } }, h.ctx);
+		assert.ok(tree, "tree hook returns an override");
+		assert.equal(tree.replaceInstructions, undefined, "scheme never replaced");
+		assert.match(tree.customInstructions, /^caller plan/, "caller instructions stay first");
+		assert.match(tree.customInstructions, /Preservation \(hook\)/, "preservation clauses appended");
+		await pi.command("compact-summary").handler("", h.ctx);
+		assert.match(h.notifies.at(-1)!.text, /phase5 gate off · standard off · hooks ON · agency ON · edits off/);
+		assert.match(h.notifies.at(-1)!.text, /agency fires 0 · suppressions 0/);
 	} finally {
 		writeConfig({ threshold: 78 });
 	}

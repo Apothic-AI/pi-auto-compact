@@ -75,6 +75,35 @@ import {
 	ThrashBreaker,
 	snapshotPrefix,
 	SUMMARY_PROMPT_VERSION,
+	AgencyMeter,
+	DEFAULT_AGENCY_CONFIG,
+	DEFAULT_EDIT_LEDGER_CONFIG,
+	DEFAULT_GATE_CONFIG,
+	DEFAULT_HOOKS_CONFIG,
+	DEFAULT_SUMMARY_STANDARD_CONFIG,
+	STANDARD_PROMPT_VERSION,
+	STANDARD_SECTIONS,
+	augmentCustomInstructions,
+	augmentTreeInstructions,
+	archiveFileName,
+	createEditLedgerEntry,
+	evaluateAgency,
+	evaluateGate,
+	normaliseHooksConfig,
+	normaliseTier,
+	planPreCompact,
+	postCompactPlan,
+	resolveSummariseBudget,
+	serializeEditLedgerEntry,
+	type AgencyConfig,
+	type CreateEditInput,
+	type EditLedgerConfig,
+	type EditLedgerEntry,
+	type GateConfig,
+	type GateVerdict,
+	type HooksConfig,
+	type SummariserTier,
+	type SummaryStandardConfig,
 	type CheckpointPreparation,
 	type LaneThinkingLevel,
 	type ModelChoice,
@@ -114,6 +143,8 @@ const MASK_LEDGER_FILE = join(getAgentDir(), "pi-auto-compact-mask-ledger.jsonl"
 const PREPARE_LEDGER_FILE = join(getAgentDir(), "pi-auto-compact-prepare-ledger.jsonl");
 /** Append-only evidence for the Phase 4 failure breaker and re-injection (swarm-c6v4.6). */
 const CURATOR_LEDGER_FILE = join(getAgentDir(), "pi-auto-compact-curator-ledger.jsonl");
+/** Append-only Phase 5 edit attribution (swarm-c6v4.7): what changed, why, and from which messages. */
+const EDIT_LEDGER_FILE = join(getAgentDir(), "pi-auto-compact-edit-ledger.jsonl");
 /** Pi's own settings file. Alignment writes one compaction budget per model into it. */
 const SETTINGS_FILE = join(getAgentDir(), "settings.json");
 /** Compaction errors meaning "the context is already as small as it can get" — safe to send the prompt anyway. */
@@ -144,6 +175,16 @@ interface PluginConfig {
 	trigger: TriggerConfig;
 	/** Failure discipline: shrink verdicts, graded ladder, thrash breaker (Phase 4, item 18). Disabled by default. */
 	failure: FailureConfig;
+	/** Acceptance gate: deterministic verification before a checkpoint applies (Phase 5, item 19). Disabled by default. */
+	gate: GateConfig;
+	/** Edit attribution ledger: every applied edit recorded and reversible (Phase 5, item 19). Disabled by default. */
+	editLedger: EditLedgerConfig;
+	/** Tiered agency: meter + lever + fire/suppress rubric (Phase 5, item 22). Disabled by default. */
+	agency: AgencyConfig;
+	/** Hook surface: pre/post/summarise/plan hooks within the Pi API (Phase 5, item 21). Disabled by default. */
+	hooks: HooksConfig;
+	/** Summary content standard + epistemic stance (Phase 5, item 20). Disabled by default. */
+	standard: SummaryStandardConfig;
 }
 
 /**
@@ -302,6 +343,13 @@ function defaultConfig(): PluginConfig {
 		reinject: { ...DEFAULT_REINJECT_CONFIG, standingInstructions: [] },
 		trigger: { ...DEFAULT_TRIGGER_CONFIG },
 		failure: { ...DEFAULT_FAILURE_CONFIG, cooldownMsByClass: { ...DEFAULT_FAILURE_CONFIG.cooldownMsByClass } },
+		// Phase 5 (swarm-c6v4.7): every block defaults to disabled, so an unconfigured
+		// install keeps the exact Phase 4 behaviour byte for byte.
+		gate: { ...DEFAULT_GATE_CONFIG },
+		editLedger: { ...DEFAULT_EDIT_LEDGER_CONFIG },
+		agency: { ...DEFAULT_AGENCY_CONFIG },
+		hooks: { ...DEFAULT_HOOKS_CONFIG },
+		standard: { ...DEFAULT_SUMMARY_STANDARD_CONFIG },
 	};
 }
 
@@ -469,6 +517,52 @@ function parseFailureConfig(raw: unknown, fallback: FailureConfig): FailureConfi
 	};
 }
 
+function parseGateConfig(raw: unknown, fallback: GateConfig): GateConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	const flag = (value: unknown, base: boolean): boolean => (typeof value === "boolean" ? value : base);
+	return {
+		enabled: flag(source.enabled, fallback.enabled),
+		maxAttempts: Math.round(boundedNumber(source.maxAttempts, 1, 10, fallback.maxAttempts)),
+		failClosedOnExhaustion: flag(source.failClosedOnExhaustion, fallback.failClosedOnExhaustion),
+		minExactRecall: boundedNumber(source.minExactRecall, 0, 1, fallback.minExactRecall),
+		minConstraintSurvival: boundedNumber(source.minConstraintSurvival, 0, 1, fallback.minConstraintSurvival),
+		checkAnchors: flag(source.checkAnchors, fallback.checkAnchors),
+		checkSuperseded: flag(source.checkSuperseded, fallback.checkSuperseded),
+		checkSections: flag(source.checkSections, fallback.checkSections),
+		checkMustShrink: flag(source.checkMustShrink, fallback.checkMustShrink),
+		checkUncertainty: flag(source.checkUncertainty, fallback.checkUncertainty),
+		minShrinkTokens: Math.round(boundedNumber(source.minShrinkTokens, 0, 1000000, fallback.minShrinkTokens)),
+		maxResultTokens: Math.round(boundedNumber(source.maxResultTokens, 0, 10000000, fallback.maxResultTokens)),
+		maxUncertainItems: Math.round(boundedNumber(source.maxUncertainItems, 1, 200, fallback.maxUncertainItems)),
+	};
+}
+
+function parseAgencyConfig(raw: unknown, fallback: AgencyConfig): AgencyConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	const flag = (value: unknown, base: boolean): boolean => (typeof value === "boolean" ? value : base);
+	const hardFraction = boundedNumber(source.hardWindowFraction, 0, 1, fallback.hardWindowFraction);
+	const hardMultiple = boundedNumber(source.hardTriggerMultiple, 0, 10, fallback.hardTriggerMultiple);
+	return {
+		enabled: flag(source.enabled, fallback.enabled),
+		normalTier: normaliseTier(source.normalTier, fallback.normalTier),
+		hardTier: normaliseTier(source.hardTier, fallback.hardTier),
+		suppressMidDerivation: flag(source.suppressMidDerivation, fallback.suppressMidDerivation),
+		suppressWhenStuck: flag(source.suppressWhenStuck, fallback.suppressWhenStuck),
+		hardWindowFraction: hardFraction > 0 ? hardFraction : fallback.hardWindowFraction,
+		hardTriggerMultiple: hardMultiple > 0 ? hardMultiple : fallback.hardTriggerMultiple,
+	};
+}
+
+function parseSummaryStandardConfig(raw: unknown, fallback: SummaryStandardConfig): SummaryStandardConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	return { enabled: typeof source.enabled === "boolean" ? source.enabled : fallback.enabled };
+}
+
+function parseEditLedgerConfig(raw: unknown, fallback: EditLedgerConfig): EditLedgerConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	return { enabled: typeof source.enabled === "boolean" ? source.enabled : fallback.enabled };
+}
+
 function effectiveThreshold(config: PluginConfig, model: ExtensionContext["model"]): number {
 	if (!model) return config.threshold;
 	const exactKeys = [`${model.provider}/${model.id}`, model.id];
@@ -524,6 +618,11 @@ function parseConfig(raw: unknown, fallback: PluginConfig): PluginConfig {
 		reinject: parseReinjectConfig((source as { reinject?: unknown }).reinject, fallback.reinject),
 		trigger: parseTriggerConfig((source as { trigger?: unknown }).trigger, fallback.trigger),
 		failure: parseFailureConfig((source as { failure?: unknown }).failure, fallback.failure),
+		gate: parseGateConfig((source as { gate?: unknown }).gate, fallback.gate),
+		editLedger: parseEditLedgerConfig((source as { editLedger?: unknown }).editLedger, fallback.editLedger),
+		agency: parseAgencyConfig((source as { agency?: unknown }).agency, fallback.agency),
+		hooks: normaliseHooksConfig((source as { hooks?: unknown }).hooks, fallback.hooks),
+		standard: parseSummaryStandardConfig((source as { standard?: unknown }).standard, fallback.standard),
 	};
 }
 
@@ -1123,6 +1222,104 @@ export default function (pi: ExtensionAPI) {
 		curatorBreaker.recordCompactionSuccess(tokensBeforeProvider);
 	};
 
+	const agencyMeter = new AgencyMeter();
+
+	const entryTextOf = (entry: ProjectedSessionEntry): string =>
+		entry.messages
+			.flatMap((message) => {
+				const content = (message as { content?: unknown }).content;
+				if (typeof content === "string") return [content];
+				if (Array.isArray(content)) {
+					return content
+						.filter((block): block is { type: "text"; text: string } => !!block && typeof block === "object" && (block as { type?: unknown }).type === "text" && typeof (block as { text?: unknown }).text === "string")
+						.map((block) => block.text);
+				}
+				return [];
+			})
+			.join("\n");
+
+	/** Phase 5 edit attribution (item 19): append-only, best-effort, never breaks a boundary. */
+	const recordPhase5Edit = (input: Omit<CreateEditInput, "at"> & { at?: number }): EditLedgerEntry | null => {
+		if (!config.editLedger.enabled && !config.gate.enabled) return null;
+		if (input.before === input.after) return null;
+		try {
+			const entry = createEditLedgerEntry({ ...input, at: input.at ?? Date.now() });
+			mkdirSync(dirname(EDIT_LEDGER_FILE), { recursive: true });
+			appendFileSync(EDIT_LEDGER_FILE, serializeEditLedgerEntry(entry), "utf8");
+			return entry;
+		} catch {
+			return null;
+		}
+	};
+
+	const promptVersionForStandard = (): string =>
+		config.standard.enabled ? STANDARD_PROMPT_VERSION : SUMMARY_PROMPT_VERSION;
+
+	const requiredSectionsForGate = (): readonly string[] =>
+		config.standard.enabled ? STANDARD_SECTIONS : [];
+
+	const effectiveMaxSummaryTokens = (): number => {
+		const hookMax = resolveSummariseBudget(config.hooks).maxOutputTokens;
+		return hookMax > 0 ? Math.min(config.summariser.maxSummaryTokens, hookMax) : config.summariser.maxSummaryTokens;
+	};
+
+	const clampStreamOptions = (options: unknown): unknown => {
+		const hookMax = resolveSummariseBudget(config.hooks).maxOutputTokens;
+		if (!(hookMax > 0) || !options || typeof options !== "object") return options;
+		const current = (options as { maxTokens?: unknown }).maxTokens;
+		const cap = typeof current === "number" && Number.isFinite(current) ? Math.min(current, hookMax) : hookMax;
+		return { ...(options as Record<string, unknown>), maxTokens: Math.max(1, cap) };
+	};
+
+	const withDeadline = (
+		signal: AbortSignal | undefined,
+		deadlineMs: number,
+	): { signal: AbortSignal | undefined; cleanup: () => void } => {
+		if (!(deadlineMs > 0)) return { signal, cleanup: () => {} };
+		const controller = new AbortController();
+		const abort = (): void => {
+			try { controller.abort(); } catch { /* already aborted */ }
+		};
+		const sig = signal as unknown as
+			| { aborted?: boolean; addEventListener?: (type: string, fn: () => void, opts?: { once?: boolean }) => void; removeEventListener?: (type: string, fn: () => void) => void }
+			| undefined;
+		if (sig?.aborted) abort();
+		else {
+			try { sig?.addEventListener?.("abort", abort, { once: true }); } catch { /* signal-like without events */ }
+		}
+		const timer = setTimeout(abort, deadlineMs);
+		if (typeof (timer as { unref?: () => void }).unref === "function") (timer as { unref: () => void }).unref();
+		return {
+			signal: controller.signal,
+			cleanup: () => {
+				clearTimeout(timer);
+				try { sig?.removeEventListener?.("abort", abort); } catch { /* ignore */ }
+			},
+		};
+	};
+
+	const writePreCompactArchive = (
+		ctx: ExtensionContext,
+		regionMessages: readonly unknown[],
+		boundary: string,
+		attemptKey?: string,
+	): void => {
+		if (!config.hooks.enabled || !config.hooks.archiveDir) return;
+		try {
+			const plan = planPreCompact(regionMessages);
+			const dir = resolveSpillDir(getAgentDir(), config.hooks.archiveDir);
+			mkdirSync(dir, { recursive: true });
+			const at = Date.now();
+			writeFileSync(
+				join(dir, archiveFileName(at)),
+				`${JSON.stringify({ at, boundary, attemptKey: attemptKey ?? null, instruction: plan.instruction, archiveText: plan.archiveText, archiveOmittedChars: plan.archiveOmittedChars })}\n`,
+				"utf8",
+			);
+		} catch (error) {
+			notifySafe(ctx, `Pre-compact archive skipped: ${error instanceof Error ? error.message : String(error)}`, "warning");
+		}
+	};
+
 	const observeProviderTokens = (tokens: number, consumers?: readonly ContextConsumer[]): void => {
 		if (!config.failure.enabled) return;
 		syncBreakerConfig();
@@ -1236,15 +1433,21 @@ export default function (pi: ExtensionAPI) {
 	const summariserChoice = (
 		ctx: ExtensionContext,
 		estimatedRequestTokens: number,
+		tierOverride?: SummariserTier,
 	): ModelChoice | undefined => {
 		const lane = ctx.model;
 		if (!lane) return undefined;
+		// Tiered agency lever (item 22): an explicit verdict tier wins; otherwise the
+		// agency normal tier, then the hooks static tier. With neither enabled the
+		// configured summariser mode is untouched (byte-identical to Phase 4).
+		const tier: SummariserTier | undefined =
+			tierOverride ?? (config.agency.enabled ? config.agency.normalTier : config.hooks.enabled ? config.hooks.summariserTier : undefined);
 		const aux = config.summariser.aux;
 		const auxModel = aux ? (ctx.modelRegistry.find(aux.provider, aux.model) ?? null) : null;
 		const choice = chooseSummariserModel({
 			laneModel: lane,
 			laneThinkingLevel: ctx.thinkingLevel,
-			mode: config.summariser.mode,
+			mode: tier === "aux" ? "aux" : tier === "lane" ? "lane" : config.summariser.mode,
 			auxModel,
 			auxReasoning: (aux?.reasoning ?? undefined) as LaneThinkingLevel | undefined,
 			estimatedRequestTokens,
@@ -1262,7 +1465,7 @@ export default function (pi: ExtensionAPI) {
 			ctx.modelRegistry.streamSimple(
 				model,
 				context,
-				options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
+				clampStreamOptions(options) as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
 			),
 	});
 
@@ -1294,24 +1497,38 @@ export default function (pi: ExtensionAPI) {
 		liveMessages: readonly Message[],
 		signal: AbortSignal | undefined,
 		customInstructions?: string,
+		tierOverride?: SummariserTier,
 	) => {
 		const prefix = snapshotPrefix(liveMessages);
 		const estimate = Math.max(
 			estimateSummariserRequest(prefix, false),
 			estimateSummariserRequest(prefix, Boolean(preparation.previousSummary)),
 		);
-		const choice = summariserChoice(ctx, estimate);
+		const choice = summariserChoice(ctx, estimate, tierOverride);
 		if (!choice) throw new Error("no summariser model is available");
-		return buildCheckpoint(summaryDeps(ctx), {
-			prefix,
-			preparation,
-			model: choice.model,
-			thinkingLevel: choice.thinkingLevel,
-			signal,
-			customInstructions,
-			maxSummaryTokens: config.summariser.maxSummaryTokens,
-			toolChoiceNone: config.summariser.toolChoiceNone,
+		const augmented = augmentCustomInstructions({
+			base: customInstructions,
+			standard: config.standard.enabled,
+			hooks: config.hooks,
+			regionMessages: preparation.messagesToSummarize as readonly unknown[],
 		});
+		const deadline = withDeadline(signal, resolveSummariseBudget(config.hooks).deadlineMs);
+		try {
+			return await buildCheckpoint(summaryDeps(ctx), {
+				prefix,
+				preparation,
+				model: choice.model,
+				thinkingLevel: choice.thinkingLevel,
+				signal: deadline.signal,
+				customInstructions: augmented,
+				standard: config.standard.enabled,
+				promptVersion: promptVersionForStandard(),
+				maxSummaryTokens: effectiveMaxSummaryTokens(),
+				toolChoiceNone: config.summariser.toolChoiceNone,
+			});
+		} finally {
+			deadline.cleanup();
+		}
 	};
 
 	/** Take a valid candidate at the boundary, or discard it with a counted reason. */
@@ -1328,7 +1545,7 @@ export default function (pi: ExtensionAPI) {
 		const result = prepareAhead.take({
 			generation: sessionGeneration,
 			modelKey: identity,
-			promptVersion: SUMMARY_PROMPT_VERSION,
+			promptVersion: promptVersionForStandard(),
 			authFingerprint: fingerprint,
 			entries,
 			llmMessages: liveMessages,
@@ -1372,7 +1589,7 @@ export default function (pi: ExtensionAPI) {
 			turnIndex: input.turnIndex,
 			generation: sessionGeneration,
 			modelKey: summariserIdentity(input.ctx, choice),
-			promptVersion: SUMMARY_PROMPT_VERSION,
+			promptVersion: promptVersionForStandard(),
 			authFingerprint: fingerprint,
 			nowMs: Date.now(),
 			prefix,
@@ -1380,15 +1597,29 @@ export default function (pi: ExtensionAPI) {
 			preparation: input.preparation,
 			estimatedRequestTokens: estimate,
 			produce: async (signal) => {
-				const checkpoint = await buildCheckpoint(summaryDeps(input.ctx), {
-					prefix,
-					preparation: input.preparation,
-					model: choice.model,
-					thinkingLevel: choice.thinkingLevel,
-					signal,
-					maxSummaryTokens: config.summariser.maxSummaryTokens,
-					toolChoiceNone: config.summariser.toolChoiceNone,
+				const augmented = augmentCustomInstructions({
+					standard: config.standard.enabled,
+					hooks: config.hooks,
+					regionMessages: input.preparation.messagesToSummarize as readonly unknown[],
 				});
+				const deadline = withDeadline(signal, resolveSummariseBudget(config.hooks).deadlineMs);
+				let checkpoint;
+				try {
+					checkpoint = await buildCheckpoint(summaryDeps(input.ctx), {
+						prefix,
+						preparation: input.preparation,
+						model: choice.model,
+						thinkingLevel: choice.thinkingLevel,
+						signal: deadline.signal,
+						customInstructions: augmented,
+						standard: config.standard.enabled,
+						promptVersion: promptVersionForStandard(),
+						maxSummaryTokens: effectiveMaxSummaryTokens(),
+						toolChoiceNone: config.summariser.toolChoiceNone,
+					});
+				} finally {
+					deadline.cleanup();
+				}
 				return {
 					summary: checkpoint.summary,
 					usage: checkpoint.usageTotals,
@@ -1535,6 +1766,18 @@ export default function (pi: ExtensionAPI) {
 			edits: candidate.plan.edits.length,
 			withCompaction: false,
 		});
+		for (const edit of candidate.plan.edits) {
+			const entryIndex = entries.findIndex((entry) => entry.sourceEntry.id === edit.targetId);
+			recordPhase5Edit({
+				kind: "mask-stub",
+				boundary,
+				what: `tool result ${edit.toolName} replaced with stub (${edit.kind})`,
+				why: `mask batch at ${boundary}; spill sha256 ${edit.sha256}`,
+				before: entryIndex >= 0 ? entryTextOf(entries[entryIndex]!) : "",
+				after: edit.content.map((block) => block.text).join(""),
+				sourceMessageIndexes: entryIndex >= 0 ? [entryIndex] : [],
+			});
+		}
 		lastPrefixMove = { turnIndex: candidate.turnIndex, boundary, withCompaction: false };
 		return candidate.plan;
 	};
@@ -1583,6 +1826,20 @@ export default function (pi: ExtensionAPI) {
 			summariserEdits: 0,
 			withCompaction: true,
 		});
+		for (const draft of drafts) {
+			const edit = candidate.plan.edits.find((candidateEdit) => candidateEdit.targetId === draft.targetId);
+			if (!edit) continue;
+			const entryIndex = entries.findIndex((entry) => entry.sourceEntry.id === draft.targetId);
+			recordPhase5Edit({
+				kind: "mask-stub",
+				boundary: "turn_end",
+				what: `kept tool result ${edit.toolName} replaced with stub (${edit.kind}) alongside summary`,
+				why: `mask batch alongside summary; spill sha256 ${edit.sha256}`,
+				before: entryIndex >= 0 ? entryTextOf(entries[entryIndex]!) : "",
+				after: edit.content.map((block) => block.text).join(""),
+				sourceMessageIndexes: entryIndex >= 0 ? [entryIndex] : [],
+			});
+		}
 		lastPrefixMove = { turnIndex: candidate.turnIndex, boundary: "turn_end", withCompaction: true };
 		return {
 			preparation: { ...preparation, messagesToSummarize: summariserMessages } as CompactionPreparation,
@@ -1830,6 +2087,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
 		prepareAhead.resetSession();
 		curatorBreaker.resetSession();
+		agencyMeter.resetSession();
 		sessionGeneration++;
 		lastStatus = undefined;
 		setStatus(ctx, undefined);
@@ -1847,9 +2105,34 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_compact", (_event, ctx) => {
+		config = loadConfig(config);
 		const usage = getValidUsage(ctx);
 		if (usage) observeProviderTokens(usage.tokens, []);
+		// Post-compact hook (item 21): reset per-session counters and, when configured,
+		// re-inject authoritative standing state. SessionCompactEvent carries no result
+		// channel (types.d.ts:1157 area), so sendMessage is the only delivery path.
+		const plan = postCompactPlan(config.hooks);
+		if (plan.resetCounters) agencyMeter.resetSession();
+		if (plan.reinjectAuthoritative) {
+			try {
+				const send = (pi as unknown as { sendMessage?: (message: unknown, options?: unknown) => unknown }).sendMessage;
+				if (typeof send === "function" && config.reinject.standingInstructions.length > 0) {
+					send.call(pi, { customType: "pi-auto-compact/authoritative-state", content: config.reinject.standingInstructions.join("\n"), display: false, details: { agency: agencyMeter.describe() } }, { deliverAs: "nextTurn" });
+				}
+			} catch { /* a post-compact hook must never break the compaction that just succeeded */ }
+		}
 		setStatusOnce(ctx, undefined);
+	});
+
+	// Plan-time hook (item 21): session_before_tree may legally override custom
+	// instructions (types.d.ts:1161). Augmentation appends only; replaceInstructions
+	// is never set, so the caller's scheme cannot break.
+	pi.on("session_before_tree", (event, ctx) => {
+		config = loadConfig(config);
+		if (!config.hooks.enabled || !config.hooks.planAugment) return;
+		const augmented = augmentTreeInstructions(event.preparation.customInstructions, config.hooks);
+		if (augmented === event.preparation.customInstructions) return;
+		return { customInstructions: augmented };
 	});
 
 	pi.registerCommand("compact-threshold", {
@@ -2149,9 +2432,40 @@ export default function (pi: ExtensionAPI) {
 		const splicedVerdict = spliced && config.failure.enabled
 			? evaluateShrink({ tokensBefore: usage.tokens, summaryText: spliced.summary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens })
 			: undefined;
+		let splicedGate: GateVerdict | undefined;
+		if (spliced && config.gate.enabled) {
+			const assembled = withExactness(
+				{
+					summary: spliced.summary,
+					firstKeptEntryId: spliced.firstKeptEntryId,
+					tokensBefore: spliced.tokensBefore,
+					usage: spliced.rawUsage as CompactedCheckpoint["usage"],
+					details: spliced.fileOps,
+				} as CompactedCheckpoint,
+				{ messages: spliced.regionMessages, firstKeptEntryId: spliced.firstKeptEntryId, ctx, exactness: config.exactness },
+			);
+			splicedGate = evaluateGate({
+				summaryText: assembled.summary,
+				modelSummaryText: spliced.summary,
+				regionMessages: spliced.regionMessages,
+				tokensBefore: usage.tokens,
+				config: config.gate,
+				requiredSections: requiredSectionsForGate(),
+			});
+			recordPhase5Edit({
+				kind: "acceptance-gate",
+				boundary: "turn_end:spliced",
+				what: "prepared candidate acceptance verdict",
+				why: splicedGate.reason,
+				before: spliced.summary,
+				after: assembled.summary,
+			});
+		}
 		if (splicedVerdict && !splicedVerdict.ok) {
 			recordCuratorFailure({ failureClass: splicedVerdict.inflated ? "inflated-result" : "no-progress", detail: splicedVerdict.reason, consumers: contextConsumers((liveMessages ?? spliced?.regionMessages ?? []) as readonly unknown[]) });
 			notifySafe(ctx, "Prepared summary aborted: " + splicedVerdict.reason + ". Making a fresh summary.", "warning");
+		} else if (splicedGate && !splicedGate.accepted) {
+			notifySafe(ctx, "Prepared summary rejected by acceptance gate: " + splicedGate.reason + ". Making a fresh summary.", "warning");
 		} else if (spliced) {
 			const base: CompactedCheckpoint = {
 				summary: spliced.summary,
@@ -2225,6 +2539,10 @@ export default function (pi: ExtensionAPI) {
 			? applyMaskWithSummary(ctx, candidate, event.context.contextEntries, preparation, triggerTokens, usage.tokens)
 			: undefined;
 		const effectivePreparation = withSummary?.preparation ?? preparation;
+		const summarisedMessages: readonly unknown[] = [
+			...(effectivePreparation.messagesToSummarize as readonly unknown[]),
+			...(effectivePreparation.turnPrefixMessages as readonly unknown[]),
+		];
 
 		const gen = sessionGeneration;
 		// Capture signal before awaiting: Pi's ctx.signal getter throws if the session reloads/disposes mid-flight.
@@ -2233,6 +2551,28 @@ export default function (pi: ExtensionAPI) {
 		if (config.trigger.enabled && timing.timing === "defer") {
 			setStatusOnce(ctx, "compact before next prompt", "warning");
 			return;
+		}
+		let agencyTier: SummariserTier | undefined;
+		if (config.agency.enabled) {
+			const errorCount = extractMessageLines(summarisedMessages as readonly unknown[]).filter((line) => /error|failed|exception/i.test(line)).length;
+			const agencyVerdict = agencyMeter.observe(
+				evaluateAgency({
+					tokens: usage.tokens,
+					triggerTokens,
+					contextWindow: usage.contextWindow,
+					timing: timing.timing,
+					atTaskBoundary: timing.timing === "task-boundary",
+					midDerivation: outcome !== "completed",
+					stuck: errorCount >= 3 || curatorBreaker.state().consecutiveNoProgress >= 2,
+					config: config.agency,
+				}),
+			);
+			agencyTier = agencyVerdict.tier;
+			if (agencyVerdict.action === "suppress") {
+				setStatusOnce(ctx, "compact deferred by agency rubric", "warning");
+				notifySafe(ctx, "Auto-compact suppressed by tiered agency: " + agencyVerdict.reason + ".", "warning");
+				return;
+			}
 		}
 		const attemptKey = "turn_end:" + sessionGeneration + ":" + String(event.turnIndex ?? "unknown") + ":" + preparation.firstKeptEntryId;
 		if (config.failure.enabled) {
@@ -2252,6 +2592,7 @@ export default function (pi: ExtensionAPI) {
 			`context ${percent.toFixed(0)}% · compacting before next turn`,
 			"warning",
 		);
+		let turnDeadline: ReturnType<typeof withDeadline> | undefined;
 		try {
 			// swarm-rk68 ⊕ swarm-c6v4.5: a configured summarizer must be the model
 			// that summarises. summariseNow takes no explicit model/thinking pair
@@ -2264,20 +2605,23 @@ export default function (pi: ExtensionAPI) {
 			const summarizerConfigured =
 				summarizerOverride.model !== undefined || summarizerOverride.thinking !== undefined;
 			const summarizer = summarizerConfigured ? resolveSummarizer(ctx) : undefined;
+			writePreCompactArchive(ctx, summarisedMessages, "turn_end", attemptKey);
+			const turnCustomInstructions = augmentCustomInstructions({ base: undefined, standard: config.standard.enabled, hooks: config.hooks, regionMessages: summarisedMessages });
+			turnDeadline = withDeadline(signal, resolveSummariseBudget(config.hooks).deadlineMs);
 			const produceOnce = async (): Promise<CompactedCheckpoint> => summarizer
 				? await compact(
 						effectivePreparation,
 						summarizer.model,
 						undefined,
 						undefined,
-						undefined,
-						signal,
+						turnCustomInstructions,
+						turnDeadline!.signal,
 						summarizer.thinkingLevel,
 						(model, context, options) =>
 							ctx.modelRegistry.streamSimple(
 								model,
 								context,
-								options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
+								clampStreamOptions(options) as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
 							),
 						undefined,
 						readPiRetryPolicy(pi),
@@ -2288,31 +2632,47 @@ export default function (pi: ExtensionAPI) {
 							effectivePreparation as CheckpointPreparation,
 							liveMessages,
 							signal,
+							undefined,
+							agencyTier,
 					)
 					: await compact(
 							effectivePreparation,
 							ctx.model!,
 							undefined,
 							undefined,
-							undefined,
-							signal,
+							turnCustomInstructions,
+							turnDeadline!.signal,
 							ctx.thinkingLevel,
 							(model, context, options) =>
 								ctx.modelRegistry.streamSimple(
 									model,
 									context,
-									options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
+									clampStreamOptions(options) as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
 								),
 							undefined,
 							readPiRetryPolicy(pi),
 					);
 			let result: CompactedCheckpoint | undefined;
 			let lastCompactionError: unknown;
-			const attemptLimit = config.failure.enabled ? Math.max(1, Math.floor(config.failure.maxAttempts) || 1) : 1;
+			let gateRejected: GateVerdict | undefined;
+			const attemptLimit = Math.max(
+				config.failure.enabled ? Math.max(1, Math.floor(config.failure.maxAttempts) || 1) : 1,
+				config.gate.enabled ? Math.max(1, Math.floor(config.gate.maxAttempts) || 1) : 1,
+			);
 			for (let attempt = 1; attempt <= attemptLimit; attempt++) {
 				try {
-					result = await produceOnce();
+					const candidate = await produceOnce();
 					lastCompactionError = undefined;
+					if (config.gate.enabled) {
+						const gateAssessed = withExactness(candidate, { messages: preparation.messagesToSummarize, firstKeptEntryId: candidate.firstKeptEntryId, ctx, exactness: config.exactness });
+						const gateVerdict = evaluateGate({ summaryText: gateAssessed.summary, modelSummaryText: candidate.summary, regionMessages: summarisedMessages, tokensBefore: usage.tokens, config: config.gate, requiredSections: requiredSectionsForGate() });
+						recordPhase5Edit({ kind: "acceptance-gate", boundary: "turn_end", what: "checkpoint acceptance verdict", why: gateVerdict.reason, before: candidate.summary, after: gateAssessed.summary, attemptKey: attemptKey + ":gate" + attempt });
+						if (!gateVerdict.accepted) {
+							gateRejected = gateVerdict.accepted ? undefined : gateVerdict;
+							if (attempt < attemptLimit) continue;
+						}
+					}
+					result = candidate;
 					break;
 				} catch (attemptError) {
 					lastCompactionError = attemptError;
@@ -2344,6 +2704,30 @@ export default function (pi: ExtensionAPI) {
 						return;
 					}
 					acceptedResult = { ...result, summary: fallbackSummary };
+				}
+			}
+			if (config.gate.enabled) {
+				const assessed = withExactness(acceptedResult, { messages: preparation.messagesToSummarize, firstKeptEntryId: result.firstKeptEntryId, ctx, exactness: config.exactness });
+				const reusedGate = gateRejected && acceptedResult === result ? gateRejected : undefined;
+				const verdict = reusedGate ?? evaluateGate({ summaryText: assessed.summary, modelSummaryText: acceptedResult.summary, regionMessages: summarisedMessages, tokensBefore: usage.tokens, config: config.gate, requiredSections: requiredSectionsForGate() });
+				if (!reusedGate) recordPhase5Edit({ kind: "acceptance-gate", boundary: "turn_end", what: "checkpoint acceptance verdict", why: verdict.reason, before: acceptedResult.summary, after: assessed.summary, attemptKey });
+				if (!verdict.accepted) {
+					const fallbackSummary = deterministicFallbackSummary(extractMessageLines(summarisedMessages as readonly unknown[]), { maxChars: config.failure.fallbackMaxChars, reason: "acceptance gate rejection" });
+					const fallbackBase = { ...result, summary: fallbackSummary };
+					const fallbackAssessed = withExactness(fallbackBase, { messages: preparation.messagesToSummarize, firstKeptEntryId: result.firstKeptEntryId, ctx, exactness: config.exactness });
+					const fallbackVerdict = evaluateGate({ summaryText: fallbackAssessed.summary, modelSummaryText: fallbackSummary, regionMessages: summarisedMessages, tokensBefore: usage.tokens, config: config.gate, requiredSections: requiredSectionsForGate() });
+					recordPhase5Edit({ kind: "acceptance-gate-fallback", boundary: "turn_end", what: "deterministic fallback after gate rejection", why: fallbackVerdict.reason, before: acceptedResult.summary, after: fallbackAssessed.summary, attemptKey: attemptKey + ":gate-fallback" });
+					if (!fallbackVerdict.accepted && config.gate.failClosedOnExhaustion) {
+						setStatusOnce(ctx, "mid-run compact failed", "error");
+						notifySafe(ctx, "Mid-run auto-compact rejected by acceptance gate and fail-closed: " + verdict.reason + "; deterministic fallback also failed (" + fallbackVerdict.reason + "). Continuing without compaction.", "error");
+						return;
+					}
+					if (!fallbackVerdict.accepted) {
+						notifySafe(ctx, "Acceptance gate rejected the model summary (" + verdict.reason + "); deterministic fallback also failed the gate (" + fallbackVerdict.reason + "). Applying the fallback.", "warning");
+					} else {
+						notifySafe(ctx, "Acceptance gate rejected the model summary; deterministic fallback applied: " + verdict.reason, "warning");
+					}
+					acceptedResult = fallbackBase;
 				}
 			}
 			let checkpoint = withExactness(acceptedResult, {
@@ -2384,6 +2768,8 @@ export default function (pi: ExtensionAPI) {
 				notifySafe(ctx, "Mid-run auto-compact failed: " + message + ". Continuing without compaction.", "warning");
 			}
 			return;
+		} finally {
+			turnDeadline?.cleanup();
 		}
 	});
 
@@ -2402,8 +2788,9 @@ export default function (pi: ExtensionAPI) {
 		const summarizerOverride = effectiveSummarizer(config, ctx.model);
 		const summarizerConfigured =
 			summarizerOverride.model !== undefined || summarizerOverride.thinking !== undefined;
-		if (!config.exactness.enabled && !summarizerConfigured && !config.reinject.enabled && !config.failure.enabled) return;
+		if (!config.exactness.enabled && !summarizerConfigured && !config.reinject.enabled && !config.failure.enabled && !config.gate.enabled && !config.hooks.enabled && !config.standard.enabled) return;
 		const sbcAttemptKey = "session_before_compact:" + sessionGeneration + ":" + preparation.firstKeptEntryId + ":" + String(preparation.tokensBefore);
+		let sbcDeadline: ReturnType<typeof withDeadline> | undefined;
 		try {
 			if (config.failure.enabled) {
 				const gate = breakerAllowsAttempt();
@@ -2435,20 +2822,28 @@ export default function (pi: ExtensionAPI) {
 			// exposed, Pi's own compact() remains the fallback (declared, not silent).
 			const projection = summarizer ? null : ctx.sessionManager?.buildSessionProjection?.();
 			const liveMessages = projection ? convertToLlm(projection.messages) : null;
-			const result = summarizer
-				? await compact(
+			const sbcRegionMessages = [...(preparation.messagesToSummarize as readonly unknown[]), ...(preparation.turnPrefixMessages as readonly unknown[])];
+			writePreCompactArchive(ctx, sbcRegionMessages, "session_before_compact", sbcAttemptKey);
+			const sbcCustomInstructions = augmentCustomInstructions({ base: event.customInstructions, standard: config.standard.enabled, hooks: config.hooks, regionMessages: sbcRegionMessages });
+			sbcDeadline = withDeadline(event.signal, resolveSummariseBudget(config.hooks).deadlineMs);
+			let result: CompactedCheckpoint | undefined;
+			let gateRejected: GateVerdict | undefined;
+			const sbcAttemptLimit = Math.max(config.failure.enabled ? Math.max(1, Math.floor(config.failure.maxAttempts) || 1) : 1, config.gate.enabled ? Math.max(1, Math.floor(config.gate.maxAttempts) || 1) : 1);
+			for (let attempt = 1; attempt <= sbcAttemptLimit; attempt++) {
+				result = summarizer
+					? await compact(
 						preparation,
 						summarizer.model,
 						undefined,
 						undefined,
-						event.customInstructions,
-						event.signal,
+						sbcCustomInstructions,
+						sbcDeadline.signal,
 						summarizer.thinkingLevel,
 						(model, context, options) =>
 							ctx.modelRegistry.streamSimple(
 								model,
 								context,
-								options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
+								clampStreamOptions(options) as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
 							),
 						undefined,
 						readPiRetryPolicy(pi),
@@ -2466,18 +2861,31 @@ export default function (pi: ExtensionAPI) {
 							ctx.model,
 							undefined,
 							undefined,
-							event.customInstructions,
-							event.signal,
+							sbcCustomInstructions,
+							sbcDeadline.signal,
 							ctx.thinkingLevel,
 							(model, context, options) =>
 								ctx.modelRegistry.streamSimple(
 									model,
 									context,
-									options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
+									clampStreamOptions(options) as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
 									),
 							undefined,
 							readPiRetryPolicy(pi),
 					);
+				const producedResult = result as CompactedCheckpoint;
+				if (config.gate.enabled) {
+					const gateAssessed = withExactness(producedResult, { messages: preparation.messagesToSummarize, firstKeptEntryId: producedResult.firstKeptEntryId, ctx, exactness: config.exactness });
+					const gateVerdict = evaluateGate({ summaryText: gateAssessed.summary, modelSummaryText: producedResult.summary, regionMessages: sbcRegionMessages, tokensBefore: preparation.tokensBefore, config: config.gate, requiredSections: requiredSectionsForGate() });
+					recordPhase5Edit({ kind: "acceptance-gate", boundary: "session_before_compact", what: "checkpoint acceptance verdict", why: gateVerdict.reason, before: producedResult.summary, after: gateAssessed.summary, attemptKey: sbcAttemptKey + ":gate" + attempt });
+					if (!gateVerdict.accepted) {
+						gateRejected = gateVerdict.accepted ? undefined : gateVerdict;
+						if (attempt < sbcAttemptLimit) { result = undefined; continue; }
+					}
+				}
+				break;
+			}
+			if (!result) throw new Error("session_before_compact produced no checkpoint");
 			let acceptedResult = result;
 			if (config.failure.enabled) {
 				const verdict = evaluateShrink({ tokensBefore: preparation.tokensBefore, summaryText: result.summary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens });
@@ -2498,6 +2906,30 @@ export default function (pi: ExtensionAPI) {
 						return;
 					}
 					acceptedResult = { ...result, summary: fallbackSummary };
+				}
+			}
+			if (config.gate.enabled) {
+				const regionMessages = [...(preparation.messagesToSummarize as readonly unknown[]), ...(preparation.turnPrefixMessages as readonly unknown[])];
+				const assessed = withExactness(acceptedResult, { messages: preparation.messagesToSummarize, firstKeptEntryId: result.firstKeptEntryId, ctx, exactness: config.exactness });
+				const reusedGate = gateRejected && acceptedResult === result ? gateRejected : undefined;
+				const verdict = reusedGate ?? evaluateGate({ summaryText: assessed.summary, modelSummaryText: acceptedResult.summary, regionMessages, tokensBefore: preparation.tokensBefore, config: config.gate, requiredSections: requiredSectionsForGate() });
+				if (!reusedGate) recordPhase5Edit({ kind: "acceptance-gate", boundary: "session_before_compact", what: "checkpoint acceptance verdict", why: verdict.reason, before: acceptedResult.summary, after: assessed.summary, attemptKey: sbcAttemptKey });
+				if (!verdict.accepted) {
+					const fallbackSummary = deterministicFallbackSummary(extractMessageLines(regionMessages), { maxChars: config.failure.fallbackMaxChars, reason: "acceptance gate rejection" });
+					const fallbackBase = { ...result, summary: fallbackSummary };
+					const fallbackAssessed = withExactness(fallbackBase, { messages: preparation.messagesToSummarize, firstKeptEntryId: result.firstKeptEntryId, ctx, exactness: config.exactness });
+					const fallbackVerdict = evaluateGate({ summaryText: fallbackAssessed.summary, modelSummaryText: fallbackSummary, regionMessages, tokensBefore: preparation.tokensBefore, config: config.gate, requiredSections: requiredSectionsForGate() });
+					recordPhase5Edit({ kind: "acceptance-gate-fallback", boundary: "session_before_compact", what: "deterministic fallback after gate rejection", why: fallbackVerdict.reason, before: acceptedResult.summary, after: fallbackAssessed.summary, attemptKey: sbcAttemptKey + ":gate-fallback" });
+					if (!fallbackVerdict.accepted && config.gate.failClosedOnExhaustion) {
+						notifySafe(ctx, "Compaction rejected by acceptance gate and fail-closed: " + verdict.reason + "; deterministic fallback also failed (" + fallbackVerdict.reason + "). Compaction cancelled.", "error");
+						return { cancel: true };
+					}
+					if (!fallbackVerdict.accepted) {
+						notifySafe(ctx, "Acceptance gate rejected the model summary (" + verdict.reason + "); deterministic fallback also failed the gate (" + fallbackVerdict.reason + "). Applying the fallback.", "warning");
+					} else {
+						notifySafe(ctx, "Acceptance gate rejected the model summary; deterministic fallback applied: " + verdict.reason, "warning");
+					}
+					acceptedResult = fallbackBase;
 				}
 			}
 			let checkpoint = withExactness(acceptedResult, {
@@ -2528,6 +2960,8 @@ export default function (pi: ExtensionAPI) {
 			}
 			notifySafe(ctx, `Exactness layer stood down, Pi compacts normally: ${message}`, "warning");
 			return;
+		} finally {
+			sbcDeadline?.cleanup();
 		}
 	});
 
@@ -2699,21 +3133,29 @@ export default function (pi: ExtensionAPI) {
 				config.reinject = { ...DEFAULT_REINJECT_CONFIG, standingInstructions: [] };
 				config.trigger = { ...DEFAULT_TRIGGER_CONFIG };
 				config.failure = { ...DEFAULT_FAILURE_CONFIG, cooldownMsByClass: { ...DEFAULT_FAILURE_CONFIG.cooldownMsByClass } };
-				writeConfig({ summariser: config.summariser, prepareAhead: config.prepareAhead, reinject: config.reinject, trigger: config.trigger, failure: config.failure });
+				config.gate = { ...DEFAULT_GATE_CONFIG };
+				config.editLedger = { ...DEFAULT_EDIT_LEDGER_CONFIG };
+				config.agency = { ...DEFAULT_AGENCY_CONFIG };
+				config.hooks = { ...DEFAULT_HOOKS_CONFIG };
+				config.standard = { ...DEFAULT_SUMMARY_STANDARD_CONFIG };
+				writeConfig({ summariser: config.summariser, prepareAhead: config.prepareAhead, reinject: config.reinject, trigger: config.trigger, failure: config.failure, gate: config.gate, editLedger: config.editLedger, agency: config.agency, hooks: config.hooks, standard: config.standard });
 				config = loadConfig(config);
 				curatorBreaker.resetSession();
-				ctx.ui.notify("Summariser, prepare-ahead and Phase 4 config reset to defaults", "info");
+				agencyMeter.resetSession();
+				ctx.ui.notify("Summariser, prepare-ahead, Phase 4 and Phase 5 config reset to defaults", "info");
 				return;
 			}
 			const cap = triggerWindowCap(ctx.model, ctx);
 			const stats = prepareAhead.stats();
 			const aux = config.summariser.aux;
 			const lines = [
-				`summariser ${config.summariser.mode}${aux ? ` → ${aux.provider}/${aux.model}${aux.reasoning ? ` @ ${aux.reasoning}` : ""}` : ""} · prompt ${SUMMARY_PROMPT_VERSION} · maxSummaryTokens ${config.summariser.maxSummaryTokens} · toolChoiceNone ${config.summariser.toolChoiceNone ? "on" : "off"}`,
+				`summariser ${config.summariser.mode}${aux ? ` → ${aux.provider}/${aux.model}${aux.reasoning ? ` @ ${aux.reasoning}` : ""}` : ""} · prompt ${promptVersionForStandard()} · maxSummaryTokens ${config.summariser.maxSummaryTokens} · toolChoiceNone ${config.summariser.toolChoiceNone ? "on" : "off"}`,
 				cap
 					? `aux window: ${cap.reason ?? "fits"}${cap.capped ? ` → live trigger ${cap.threshold}%` : ""}${cap.auxUsable ? "" : " (lane fallback)"}`
 					: "aux window: not configured",
 				`phase4 reinject ${config.reinject.enabled ? "ON" : "off"} · trigger ${config.trigger.enabled ? "ON" : "off"} · failure ${config.failure.enabled ? "ON" : "off"}`,
+				`phase5 gate ${config.gate.enabled ? "ON" : "off"} · standard ${config.standard.enabled ? "ON" : "off"} · hooks ${config.hooks.enabled ? "ON" : "off"} · agency ${config.agency.enabled ? "ON" : "off"} · edits ${config.editLedger.enabled ? "ON" : "off"}`,
+				`agency ${agencyMeter.describe()} · edit ledger ${EDIT_LEDGER_FILE}`,
 				`curator breaker ${curatorBreaker.describe()} · ledger ${CURATOR_LEDGER_FILE}`,
 				`prepare-ahead ${config.prepareAhead.enabled ? "ON" : "off"} · margin ${config.prepareAhead.marginPercent}% · budget ${config.prepareAhead.maxDiscarded} discarded`,
 				`${stats.prepared} prepared · ${stats.spliced} spliced · ${stats.discarded} discarded · ${stats.failed} failed · in flight ${stats.inFlight ? "yes" : "no"}${stats.budgetExhausted ? " · BUDGET EXHAUSTED" : ""}`,

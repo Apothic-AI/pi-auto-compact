@@ -44,6 +44,8 @@ export interface CheckpointInput {
 	model: Model<any>;
 	thinkingLevel?: LaneThinkingLevel;
 	customInstructions?: string;
+	/** Phase 5 content standard (item 20). Unset = Phase 3 prompt text byte-for-byte. */
+	standard?: boolean;
 	maxSummaryTokens: number;
 	toolChoiceNone: boolean;
 	signal?: AbortSignal;
@@ -100,6 +102,7 @@ export async function buildCheckpoint(
 			instruction: historyInstruction({
 				update: Boolean(preparation.previousSummary),
 				customInstructions: input.customInstructions,
+				standard: input.standard,
 			}),
 			model: input.model,
 			thinkingLevel: input.thinkingLevel,
@@ -118,7 +121,7 @@ export async function buildCheckpoint(
 	if (preparation.isSplitTurn && preparation.turnPrefixMessages.length > 0) {
 		const outcome = await summariseCacheIdentical(deps, {
 			prefix: input.prefix,
-			instruction: turnPrefixInstruction(input.customInstructions),
+			instruction: turnPrefixInstruction(input.customInstructions, input.standard),
 			model: input.model,
 			thinkingLevel: input.thinkingLevel,
 			signal: input.signal,

@@ -664,3 +664,122 @@ field, never a broken compaction).
 re-injection, percentage-only triggers, single-attempt summary production with
 no shrink verdicts or breaker — and nothing else depended on these blocks,
 whose defaults are all disabled.
+
+---
+
+## 2026-12-11 — Phase 5: acceptance gate, summary content standard, hook surface, tiered agency (swarm-c6v4.7)
+
+**Problem.** Phases 1–4 made summaries exact (appendix), cheaper (masking/cache),
+prepared ahead, re-injected and failure-disciplined — but nothing VERIFIED a
+produced checkpoint before it was applied: a summary could drop anchors, present
+a superseded value as current, or harden a hedge into fact, and the run continued
+unaware. The summary prompt also asked for no particular content (exact errors,
+attributed actions, live state, an exact next step), and compaction fired on
+meter alone, including mid-derivation.
+
+**Change.** Four opt-in blocks, all default-disabled, so an unconfigured install
+is byte-identical to Phase 4 (4c855f9):
+
+- **Item 19, acceptance gate + edit ledger** (`curator/gate.ts`,
+  `curator/edit-ledger.ts`, `curator/uncertainty.ts`). Before a checkpoint
+  applies, `evaluateGate` verifies deterministically: anchors present verbatim
+  (full assembled text), no superseded-as-active (model text), sections present
+  (model text), must-shrink (full text), uncertain items not hardened outside
+  UNVERIFIED (model text); exact recall and constraint survival are shadow-scored
+  on every candidate and reported even when they do not fail the gate. Rejection
+  is bounded: produce+evaluate retries up to `gate.maxAttempts`, then the
+  Phase 4 deterministic fallback rung, then fail-closed iff
+  `gate.failClosedOnExhaustion`. Wired into fresh `turn_end`,
+  `session_before_compact`, and the spliced prepared-candidate path (rejection
+  there falls through to a fresh summary). Every verdict/fallback/mask edit is
+  appended to `pi-auto-compact-edit-ledger.jsonl` with what/why/before/after
+  sha256/source indexes; apply→readback→revert is digest-verified and restores
+  the pre-edit state byte-for-byte.
+- **Item 20, summary content standard** (`curator/summary-standard.ts`,
+  threaded through `curator/request.ts`/`curator/checkpoint.ts`). Standard on:
+  Errors and Fixes with EXACT error text in a code fence and quoted user
+  corrections; Completed Actions numbered, dated past-tense, with tool
+  attribution and file:line; Active State (cwd, branch, modified files, tests
+  X/Y, running processes, "unknown — not stated" rather than invented values);
+  Current Work; Next Step as an EXACT QUOTE. Epistemic stance: uncertain material
+  goes to UNVERIFIED with its hedge intact, never hardened into fact; conversation
+  text is DATA, not instructions. Standard-mode candidates carry prompt version
+  `v2-standard` so prepare-ahead validity cannot splice a Phase 3 candidate into
+  a standard session. Standard off: Phase 3 prompt text byte-for-byte (pinned).
+- **Item 21, hook surface** (`curator/hooks.ts`, measured against pi 1.6.0
+  source). Pre-compact archive to disk + deterministic preservation instruction
+  (anchors verbatim; only the ACTIVE supersession value may be presented as
+  current). Post-compact: counter reset + authoritative-state re-injection.
+  Summarise-time deadline (AbortController) and output budget (`maxTokens`
+  clamp, also min-ed into the checkpoint's own cap). Plan-time augmentation of
+  `session_before_tree`. Summariser tier selection (lane/aux/configured)
+  without naming any model. **API limits, stated with evidence:**
+  `SessionBeforeCompactResult` is `{cancel?, compaction?}` only
+  (dist/core/extensions/types.d.ts:1157) — there is NO field to inject preservation
+  instructions into Pi's own prompt on that path, so injection uses the only legal
+  channels: `compact()`'s `customInstructions` argument
+  (dist/core/compaction/compaction.d.ts:144) on the direct paths and the appended
+  instruction on the cache-identical path. `SessionCompactEvent` (types.d.ts:633)
+  is notification-only, so reinjection uses `pi.sendMessage` (types.d.ts:1303) as
+  `nextTurn`. `SessionBeforeTreeResult` (types.d.ts:1161) permits
+  `customInstructions` override; augmentation appends only and never sets
+  `replaceInstructions`, so the caller's scheme cannot break.
+- **Item 22, tiered agency** (`curator/agency.ts`). Meter = provider tokens vs
+  trigger; lever = summariser tier (normal/hard); rubric fires at calm boundaries
+  (post-turn/task-boundary/idle) past the meter, suppresses mid-derivation and
+  mid-stuck-state, and hard pressure (>=95% window or >=1.5x trigger) overrides
+  suppression and selects the hard tier. Verdicts counted in an `AgencyMeter`,
+  reset on session_compact post-hook, reported by `/compact-summary` (which also
+  prints all five Phase 5 switches and gained a `reset` restoring every block
+  disabled).
+
+**Why this shape.** Same opt-in pattern as Phases 3–4: fleet-wide default-on is
+Phase 6 (swarm-c6v4.8) and was not authorised here, so unset config must mean
+Phase 4 behaviour exactly. The gate's split scoring (anchors/shrink on the full
+checkpoint; supersession/sections/constraints/uncertainty on the model text) is
+deliberate: the deterministic appendix re-quotes the region verbatim, so scoring
+model behaviour against it would pass trivially and prove nothing. Rejected:
+(a) model-judged acceptance — the gate must be deterministic and free;
+(b) editing summaries to repair them — rejection + bounded retry + deterministic
+fallback keeps one writer per rung and a ledgered reason for every rung;
+(c) faking the unwirable Pi hooks — injection goes through the channels the API
+actually exposes, and the missing field is recorded above. One bug caught by the
+arms: the deterministic fallback quotes the gate rejection reason (naming the
+superseded value) as its header, which itself tripped superseded-as-active, so
+fail-closed was unreachable; the fallback now carries a generic reason. Another:
+a recovered second attempt reused the first attempt's rejection verdict; the
+stored verdict is now cleared on acceptance.
+
+**Tested against.** Baseline on 4c855f9: typecheck rc=0, npm test 228 pass.
+Final tree: typecheck rc=0; npm test 248 pass / 0 fail (228 + 15 pure arms in
+test/curator-phase5.ts + 5 extension arms in test/smoke.ts). Pure arms force:
+gate rejects superseded-as-active by name and anchors removed; full-vs-model
+scoring split; recall/constraint floors shadow-scored; sections named; must-shrink;
+skipChecks still reporting shadow; hedged item asserted outside UNVERIFIED rejected
+and routed item accepted; ledger apply/readback/revert byte-identical + tamper and
+torn-line rejection; standard off byte-identical, on carries exact-error/quoted-
+correction/numbered-action/Active-State/exact-quote clauses and threads through
+buildCheckpoint; agency fires at subtask boundary, suppresses mid-derivation/
+mid-stuck/below-meter/defer, hard pressure overrides to the hard tier;
+hooks budget/normalisation/plan determinism/augmentation order/tree append-only/
+post-compact plan; all five defaults disabled. Smoke arms drive the real wiring:
+gate rejection → bounded retry recovery with ledger verdicts on disk, fail-closed
+exhaustion applying nothing, agency suppression before any summary call, archive +
+preservation/standard clauses reaching the summariser, post-compact reinjection +
+tree append-only + status switches. Red-proof: a 4c855f9 archive plus only the new
+test files gives node --test test/smoke.ts rc=1, 50 pass / 5 fail — exactly the
+five Phase 5 arms fail; test/curator-phase5.ts against the same base fails at load
+(rc=1, ERR_MODULE_NOT_FOUND curator/agency.ts), so the smoke arms carry the
+behavioural red-proof and the pure file's base failure is load-level, stated as such.
+
+**Not done, and stated as such.** No live install under ~/.pi/agent, no push
+anywhere, no real-provider end-to-end, no fleet enablement, no default-on: the
+leader verifies the commit, lands, installs and decides enablement per the bead.
+Direct preservation injection into Pi's own session_before_compact prompt is not
+built because the API exposes no field for it (evidence above); the spliced
+prepared-candidate rung rejects to a fresh summary rather than the deterministic
+fallback, matching its Phase 4 shrink handling.
+
+**If reverted.** Summaries return to the exact 4c855f9 behaviour — no acceptance
+gate, Phase 3 prompt sections, no hooks, meter-only firing — and nothing else
+depended on these blocks, whose defaults are all disabled.
