@@ -835,3 +835,78 @@ needs this fix cherry-picked before any install.
 again loads the `masking.ts` library as an extension and exits 1, and the new
 arm goes red with it.
 
+---
+
+## 2026-12-11 — Phase 6: opt-in shadow mode, canary proposal, version/rollback (swarm-c6v4.8)
+
+**Problem.** Phases 1-5 changed what compaction does, and the only evidence
+for fleet-wide default-on was offline replay. There was no way to run the
+extension on a real lane, see what it WOULD do, and change nothing - so no
+canary evidence could exist, and the operator rule (no fleet-wide
+default-on until canary numbers are reported to Tom/Muse) blocked rollout.
+
+**Change.** A `shadow` block in `pi-auto-compact.json` (`enabled: false` by
+default, `logDir`, `maxLogBytes` clamped 1024-10,000,000). When enabled,
+every would-apply point - fresh `turn_end`, spliced prepare-ahead,
+`session_before_compact`, mask-only batches (including
+`agent_before_settle`), the ingest cap and the `input` preflight - records
+a proposal via the new `curator/shadow.ts` (bounded rotating JSONL, one `.1`
+generation; summaries truncated at 100,000 chars with the full sha256 kept)
+and declines: `turn_end` returns no draft, `session_before_compact` returns
+`{cancel: true}` (returning `undefined` would let Pi compact for real), mask
+paths return without writing spills or ledger rows, the ingest cap returns
+the result untouched, and preflight logs then sends the prompt uncompacted
+without ever calling `ctx.compact()`. Proposals carry cut point, usage,
+gate/shrink verdicts, and scores from the Phase 0 deterministic scorers
+(`shadow/anchors.ts`, `shadow/constraints.ts`) over the gate anchor
+population - exact recall/corrupted on the full checkpoint, constraint
+survival on the model summary; empty populations are `null`, never a
+fabricated zero. Shadow also suppresses the breaker, edit ledger, archive
+and prepare-ahead side effects. `/compact-summary` reports the switch, log
+path and proposal count; `reset` restores the disabled default. Disabled or
+unset, no shadow code runs and behaviour is the Phase 5 build.
+
+**Why this approach.** Shadow must be safe by construction, not by
+convention: interception sits at the would-apply point of each boundary,
+after the real gate/failure verdicts, so a proposal is exactly what would
+have applied - including a rejection that still applied a fallback - and
+`applied`/`maskSpillWritten` are literal `false` in the record type. The
+bounded log makes enabling it on a live lane a bounded disk commitment.
+
+**Tested against.** `npm run typecheck` rc=0; `npm test` **261 pass / 0
+fail** (249 baseline at `d4e20b6` + 12 new Phase 6 arms in
+`test/curator-phase6.ts`). Each wiring arm runs the same fixture in both
+modes: shadow produces the summary, logs one proposal with measured scores,
+and leaves a real transcript file byte-identical (sha256 + entry count) with
+no spill/ledger; unset applies exactly as Phase 5. Rollback exercised
+hermetically in the same file: block removed (fresh instance) and explicit
+`false` both apply and write no shadow log. Red-proof against a pristine
+`d4e20b6` worktree with only the new test copied in: load-level rc=1
+(`ERR_MODULE_NOT_FOUND curator/shadow.ts`); behavioural (module copied,
+extension untouched) 5 pass / 4 fail / 3 cancelled - all 7 wiring arms
+not-ok. Offline harness (`shadow/run.ts`, `opencode-go/gpt-5.6-luna` low on
+frozen copies of the five Phase 0 transcripts, all digests unchanged):
+exact recall 24.4% (91/373, corrupted 19), recurring 33.9% / one-shot 3.4%,
+constraint survival 29.6% (8/27), supersession active 29.7% / resurrection
+30.3% (337 chains), tokens 1,615,635 to 115,497. Continuation and priced USD
+cost are **CANNOT MEASURE** on this route (0 probes answered:
+MissingSessionID and the 400,000-char bound; no price sheet supplied) - see
+`measurements/phase6-shadow/REPORT.md`, which also records why the
+Phase 0 comparison is not attributable (different summariser, snapshots and
+populations). `git diff --check` clean at commit time.
+
+**Not done, and stated as such.** No live install, no settings/pin edit, no
+tag, no push, no real-provider end-to-end, no fleet enablement: the leader
+lands this commit as proposed tag `v1.4.0-apothic.4` (package version stays
+`1.4.0`, matching tags `.1`-`.3`; no test pins the package version),
+reinstalls, and decides the canary set - proposed here as `sysops-leader`,
+`sibyl-leader`, `qwen4-vast-leader`, `lfm3-leader`, `muse-for-linux-leader`
+(excluding `yellowstone-leader` and worker lanes) - with a suggested review
+point of at least 5 proposals per lane or 7 days.
+
+**If reverted.** Remove the `shadow` block (or set `enabled: false`): unset
+semantics are Phase 5 semantics, proven by the rollback arm. For the pin,
+restore `git:github.com/Apothic-AI/pi-auto-compact@v1.4.0-apothic.3` exactly.
+Reverting the commit removes shadow entirely and returns to `d4e20b6`
+behaviour; nothing else depends on these blocks.
+

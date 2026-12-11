@@ -402,6 +402,60 @@ provider-reported tokens, compaction reads the current pin secret for its
 auth fingerprint, and every transition is appended to
 `pi-auto-compact-curator-ledger.jsonl` and reported by `/compact-summary`.
 
+## Phase 6: shadow mode (opt-in, off by default)
+
+With `shadow.enabled`, a compaction or mask batch that WOULD apply is
+logged as a proposal to a bounded JSONL file and nothing is applied: no
+compaction entry, no context edit, no spill file, no edit-ledger row. This
+is the canary instrument for fleet evidence: a lane can run with shadow on
+and produce the numbers a default-on decision needs without its transcript
+ever changing. Unset or disabled, behaviour is exactly the Phase 5 build.
+
+```json
+{
+  "shadow": { "enabled": true, "logDir": null, "maxLogBytes": 1000000 }
+}
+```
+
+- `logDir` is null (the agent dir), relative (under the agent dir), or
+  absolute. The file is `pi-auto-compact-shadow.jsonl`, rotating once to a
+  `.1` generation at `maxLogBytes`, so disk use stays bounded at roughly
+  2x the cap. Summaries over 100,000 chars are truncated in the record; the
+  full sha256 is kept, so truncation is detectable.
+- Each proposal carries the boundary (`turn_end`, `turn_end:spliced`,
+  `session_before_compact`, mask-only, ingest cap, `input` preflight), the
+  cut point, token usage, gate/failure verdicts, and scores computed with
+  the Phase 0 deterministic scorers (exact-value recall and corrupted count
+  on the full checkpoint; constraint survival on the model summary). An
+  empty anchor/constraint population is recorded as `null` — NOT MEASURED,
+  never a fabricated zero. `applied` and `maskSpillWritten` are always
+  `false`.
+- `session_before_compact` returns `{cancel: true}` in shadow mode:
+  returning `undefined` would let Pi compact for real. The `input`
+  preflight logs and sends the prompt uncompacted (it never calls
+  `ctx.compact()`).
+- `/compact-summary` reports the shadow switch, log path and live proposal
+  count; `reset` restores the disabled default like every other block.
+
+**Canary proposal (leader decides; nothing is enabled by shipping this):**
+`sysops-leader`, `sibyl-leader`, `qwen4-vast-leader`, `lfm3-leader`,
+`muse-for-linux-leader`. Excluded on purpose: `yellowstone-leader` (the
+landing authority should not be its own canary) and worker lanes. Suggested
+review point: at least 5 proposals per lane (or 7 days), then compare scores
+against `measurements/phase6-shadow/REPORT.md`. Fleet-wide default-on
+remains unauthorised until the leader reports that evidence to Tom/Muse.
+
+**Rollback.** Remove the `shadow` block from `pi-auto-compact.json` (or set
+`"enabled": false`) — no reinstall needed; unset semantics are Phase 5
+semantics, proven by the rollback arm in `test/curator-phase6.ts`. For the
+pin itself, revert the settings pin string to
+`git:github.com/Apothic-AI/pi-auto-compact@v1.4.0-apothic.3`.
+
+**Proposed release.** Tag `v1.4.0-apothic.4` on the landing commit
+(`package.json` version stays `1.4.0`, matching tags `.1`–`.3`). Tagging,
+pushing and installing are the leader's landing steps; this build does not
+apply them.
+
 ## Development
 
 ```bash

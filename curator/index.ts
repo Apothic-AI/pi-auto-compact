@@ -154,4 +154,21 @@ export {
 	type HardenedUncertainty,
 	type UncertainItem,
 } from "./uncertainty.ts";
+export {
+	DEFAULT_SHADOW_CONFIG,
+	SHADOW_LOG_FILENAME,
+	appendShadowLog,
+	buildShadowProposal,
+	buildShadowScores,
+	normaliseShadowConfig,
+	readShadowProposals,
+	resolveShadowLogFile,
+	type ShadowConfig,
+	type ShadowFailureRecord,
+	type ShadowGateRecord,
+	type ShadowMaskEditInput,
+	type ShadowProposal,
+	type ShadowProposalInput,
+	type ShadowScores,
+} from "./shadow.ts";
 export * from "./types.ts";

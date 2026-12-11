@@ -37,6 +37,7 @@ import {
 	evaluateMaskGate,
 	type MaskApplication,
 	type MaskingConfig,
+	type MaskGateResult,
 	maskDrafts,
 	maskDraftsAfter,
 	type MaskPlan,
@@ -122,6 +123,17 @@ import {
 	type ReinjectSnapshot,
 	type TriggerConfig,
 	type CacheIdenticalPrefix,
+	appendShadowLog,
+	buildShadowProposal,
+	DEFAULT_SHADOW_CONFIG,
+	normaliseShadowConfig,
+	readShadowProposals,
+	resolveShadowLogFile,
+	type ShadowConfig,
+	type ShadowFailureRecord,
+	type ShadowGateRecord,
+	type ShadowMaskEditInput,
+	type ShadowProposalInput,
 } from "../curator/index.ts";
 
 const DEFAULT_THRESHOLD = 78;
@@ -185,6 +197,8 @@ interface PluginConfig {
 	hooks: HooksConfig;
 	/** Summary content standard + epistemic stance (Phase 5, item 20). Disabled by default. */
 	standard: SummaryStandardConfig;
+	/** Shadow mode: log would-apply proposals, apply nothing (Phase 6, swarm-c6v4.8). Disabled by default. */
+	shadow: ShadowConfig;
 }
 
 /**
@@ -350,6 +364,9 @@ function defaultConfig(): PluginConfig {
 		agency: { ...DEFAULT_AGENCY_CONFIG },
 		hooks: { ...DEFAULT_HOOKS_CONFIG },
 		standard: { ...DEFAULT_SUMMARY_STANDARD_CONFIG },
+		// Phase 6 (swarm-c6v4.8): disabled by default, so an unconfigured install
+		// keeps the exact Phase 5 behaviour byte for byte.
+		shadow: { ...DEFAULT_SHADOW_CONFIG },
 	};
 }
 
@@ -623,6 +640,7 @@ function parseConfig(raw: unknown, fallback: PluginConfig): PluginConfig {
 		agency: parseAgencyConfig((source as { agency?: unknown }).agency, fallback.agency),
 		hooks: normaliseHooksConfig((source as { hooks?: unknown }).hooks, fallback.hooks),
 		standard: parseSummaryStandardConfig((source as { standard?: unknown }).standard, fallback.standard),
+		shadow: normaliseShadowConfig((source as { shadow?: unknown }).shadow, fallback.shadow),
 	};
 }
 
@@ -1206,6 +1224,7 @@ export default function (pi: ExtensionAPI) {
 		detail?: string;
 		consumers?: readonly ContextConsumer[];
 	}): void => {
+		if (config.shadow.enabled) return;
 		if (!config.failure.enabled) return;
 		syncBreakerConfig();
 		curatorBreaker.recordFailure({
@@ -1217,6 +1236,7 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	const noteCompactionSuccess = (tokensBeforeProvider: number): void => {
+		if (config.shadow.enabled) return;
 		if (!config.failure.enabled) return;
 		syncBreakerConfig();
 		curatorBreaker.recordCompactionSuccess(tokensBeforeProvider);
@@ -1240,6 +1260,7 @@ export default function (pi: ExtensionAPI) {
 
 	/** Phase 5 edit attribution (item 19): append-only, best-effort, never breaks a boundary. */
 	const recordPhase5Edit = (input: Omit<CreateEditInput, "at"> & { at?: number }): EditLedgerEntry | null => {
+		if (config.shadow.enabled) return null;
 		if (!config.editLedger.enabled && !config.gate.enabled) return null;
 		if (input.before === input.after) return null;
 		try {
@@ -1251,6 +1272,55 @@ export default function (pi: ExtensionAPI) {
 			return null;
 		}
 	};
+
+	/** Phase 6 shadow mode (swarm-c6v4.8): record a would-apply proposal, apply nothing. Best-effort, never breaks a boundary. */
+	const recordShadowProposal = (ctx: ExtensionContext, input: ShadowProposalInput): boolean => {
+		if (!config.shadow.enabled) return false;
+		try {
+			let transcriptPath: string | null = null;
+			try {
+				transcriptPath =
+					(ctx.sessionManager as { getSessionFile?: () => string | undefined } | undefined)?.getSessionFile?.() ?? null;
+			} catch {
+				transcriptPath = null;
+			}
+			const proposal = buildShadowProposal({
+				...input,
+				transcriptPath: input.transcriptPath ?? transcriptPath,
+				modelKey: input.modelKey ?? modelKey(ctx.model) ?? null,
+				extra: { ...(input.extra ?? {}), session: sessionIdOf(ctx) },
+			});
+			appendShadowLog(resolveShadowLogFile(getAgentDir(), config.shadow), proposal, config.shadow.maxLogBytes);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+
+	const gateRecordOf = (verdict: GateVerdict | undefined): ShadowGateRecord => ({
+		enabled: config.gate.enabled,
+		accepted: verdict ? verdict.accepted : null,
+		reason: verdict ? verdict.reason : null,
+		failures: verdict ? verdict.failures.map((failure) => `${failure.check}: ${failure.detail}`) : [],
+	});
+
+	const failureRecordOf = (verdict: ReturnType<typeof evaluateShrink> | undefined): ShadowFailureRecord => ({
+		enabled: config.failure.enabled,
+		ok: verdict ? verdict.ok : null,
+		reason: verdict ? verdict.reason : null,
+	});
+
+	const maskEditsOf = (plan: MaskPlan): ShadowMaskEditInput[] =>
+		plan.edits.map((edit) => ({
+			targetId: edit.targetId,
+			toolName: edit.toolName,
+			kind: edit.kind,
+			reclaimedTokens: edit.reclaimedTokens,
+			originalTokens: edit.originalTokens,
+			stubTokens: edit.stubTokens,
+			sha256: edit.sha256,
+			spillPath: edit.spillPath,
+		}));
 
 	const promptVersionForStandard = (): string =>
 		config.standard.enabled ? STANDARD_PROMPT_VERSION : SUMMARY_PROMPT_VERSION;
@@ -1304,7 +1374,7 @@ export default function (pi: ExtensionAPI) {
 		boundary: string,
 		attemptKey?: string,
 	): void => {
-		if (!config.hooks.enabled || !config.hooks.archiveDir) return;
+		if (config.shadow.enabled || !config.hooks.enabled || !config.hooks.archiveDir) return;
 		try {
 			const plan = planPreCompact(regionMessages);
 			const dir = resolveSpillDir(getAgentDir(), config.hooks.archiveDir);
@@ -1753,6 +1823,21 @@ export default function (pi: ExtensionAPI) {
 		// output exceeds the protection window from masking on every turn.
 		const spacing = allowMaskOnly(lastPrefixMove, candidate.turnIndex, masking);
 		if (!spacing.allow) return undefined;
+		if (config.shadow.enabled) {
+			recordShadowProposal(ctx, {
+				boundary,
+				kind: "mask-only",
+				turnIndex: candidate.turnIndex ?? null,
+				tokensBefore: currentTokens,
+				triggerTokens,
+				contextWindow: ctx.getContextUsage()?.contextWindow ?? null,
+				maskEdits: maskEditsOf(candidate.plan),
+				estimatedTokensAfter: Math.max(0, currentTokens - candidate.plan.reclaimedTokens),
+				failure: { enabled: true, ok: gate.apply, reason: gate.reason + "; spacing: " + spacing.reason, breakEvenTurns: gate.breakEvenTurns },
+				extra: { spacingReason: spacing.reason, bustTokens: gate.bustTokens, requiredTokens: gate.requiredTokens, candidateSpillDir: candidate.spillDir, spillWritten: false },
+			});
+			return candidate.plan;
+		}
 		try {
 			writeSpillFiles(candidate.plan, entries, candidate.spillDir);
 		} catch {
@@ -1803,6 +1888,22 @@ export default function (pi: ExtensionAPI) {
 			masking,
 		);
 		if (!gate.apply) return undefined;
+		if (config.shadow.enabled) {
+			recordShadowProposal(ctx, {
+				boundary: "turn_end",
+				kind: "mask-only",
+				turnIndex: candidate.turnIndex ?? null,
+				tokensBefore: currentTokens,
+				triggerTokens,
+				firstKeptEntryId: preparation.firstKeptEntryId,
+				isSplitTurn: preparation.isSplitTurn ?? null,
+				maskEdits: maskEditsOf(candidate.plan),
+				estimatedTokensAfter: Math.max(0, currentTokens - candidate.plan.reclaimedTokens),
+				failure: { enabled: true, ok: gate.apply, reason: gate.reason, breakEvenTurns: gate.breakEvenTurns },
+				extra: { withSummary: true, bustTokens: gate.bustTokens, requiredTokens: gate.requiredTokens, candidateSpillDir: candidate.spillDir, spillWritten: false },
+			});
+			return { preparation, drafts: maskDraftsAfter(candidate.plan, entries, preparation.firstKeptEntryId) };
+		}
 		try {
 			writeSpillFiles(candidate.plan, entries, candidate.spillDir);
 		} catch {
@@ -2352,6 +2453,7 @@ export default function (pi: ExtensionAPI) {
 			const margin = Math.max(0, config.prepareAhead.marginPercent);
 			if (
 				config.prepareAhead.enabled &&
+				!config.shadow.enabled &&
 				margin > 0 &&
 				willContinue &&
 				outcome === "completed" &&
@@ -2426,6 +2528,7 @@ export default function (pi: ExtensionAPI) {
 			isPersistedEntry,
 		);
 		const spliced =
+			!config.shadow.enabled &&
 			config.prepareAhead.enabled && preparation && liveMessages
 				? await takePreparedCandidate(ctx, liveMessages, event.context.contextEntries)
 				: undefined;
@@ -2483,6 +2586,29 @@ export default function (pi: ExtensionAPI) {
 			if (config.reinject.enabled) {
 				checkpoint = withReinjection(checkpoint, { ctx, snapshot: liveReinjectSnapshot(ctx, liveMessages ?? spliced.regionMessages, spliced.fileOps), reinject: config.reinject });
 			}
+			if (config.shadow.enabled) {
+				recordShadowProposal(ctx, {
+					boundary: "turn_end:spliced",
+					kind: "compaction",
+					tokensBefore: usage.tokens,
+					triggerTokens,
+					contextWindow: usage.contextWindow,
+					firstKeptEntryId: checkpoint.firstKeptEntryId,
+					isSplitTurn: preparation?.isSplitTurn ?? null,
+					attemptKey: "turn_end:spliced:" + spliced.firstKeptEntryId,
+					summary: checkpoint.summary,
+					modelSummaryText: spliced.summary,
+					regionMessages: spliced.regionMessages,
+					estimatedTokensAfter: (checkpoint as { estimatedTokensAfter?: number }).estimatedTokensAfter ?? null,
+					usage: checkpoint.usage ?? null,
+					gate: gateRecordOf(splicedGate),
+					failure: failureRecordOf(splicedVerdict),
+					agency: { enabled: config.agency.enabled, tier: null },
+					extra: { spliced: true, durationMs: spliced.durationMs },
+				});
+				setStatusOnce(ctx, "shadow · spliced proposal logged · context " + percent.toFixed(0) + "%", "info");
+				return;
+			}
 			noteCompactionSuccess(usage.tokens);
 			setStatusOnce(
 				ctx,
@@ -2513,6 +2639,10 @@ export default function (pi: ExtensionAPI) {
 		if (candidate) {
 			const masked = applyMaskOnly(ctx, candidate, event.context.contextEntries, triggerTokens, usage.tokens, "turn_end");
 			if (masked) {
+				if (config.shadow.enabled) {
+					setStatusOnce(ctx, "shadow \u00b7 mask proposal logged \u00b7 " + masked.edits.length + " results", "info");
+					return;
+				}
 				setStatusOnce(
 					ctx,
 					`masked ${masked.edits.length} tool results · ~${masked.reclaimedTokens} tokens · context ${((usage.tokens - masked.reclaimedTokens) / usage.contextWindow * 100).toFixed(0)}%`,
@@ -2655,6 +2785,8 @@ export default function (pi: ExtensionAPI) {
 			let result: CompactedCheckpoint | undefined;
 			let lastCompactionError: unknown;
 			let gateRejected: GateVerdict | undefined;
+			let shadowGateVerdict: GateVerdict | undefined;
+			let shadowShrinkVerdict: ReturnType<typeof evaluateShrink> | undefined;
 			const attemptLimit = Math.max(
 				config.failure.enabled ? Math.max(1, Math.floor(config.failure.maxAttempts) || 1) : 1,
 				config.gate.enabled ? Math.max(1, Math.floor(config.gate.maxAttempts) || 1) : 1,
@@ -2666,6 +2798,7 @@ export default function (pi: ExtensionAPI) {
 					if (config.gate.enabled) {
 						const gateAssessed = withExactness(candidate, { messages: preparation.messagesToSummarize, firstKeptEntryId: candidate.firstKeptEntryId, ctx, exactness: config.exactness });
 						const gateVerdict = evaluateGate({ summaryText: gateAssessed.summary, modelSummaryText: candidate.summary, regionMessages: summarisedMessages, tokensBefore: usage.tokens, config: config.gate, requiredSections: requiredSectionsForGate() });
+					shadowGateVerdict = gateVerdict;
 						recordPhase5Edit({ kind: "acceptance-gate", boundary: "turn_end", what: "checkpoint acceptance verdict", why: gateVerdict.reason, before: candidate.summary, after: gateAssessed.summary, attemptKey: attemptKey + ":gate" + attempt });
 						if (!gateVerdict.accepted) {
 							gateRejected = gateVerdict.accepted ? undefined : gateVerdict;
@@ -2687,8 +2820,12 @@ export default function (pi: ExtensionAPI) {
 			}
 			setStatusOnce(ctx, undefined);
 			let acceptedResult = result;
+			let finalGateVerdict: GateVerdict | undefined;
+			let finalShrinkVerdict: ReturnType<typeof evaluateShrink> | undefined;
 			if (config.failure.enabled) {
 				const verdict = evaluateShrink({ tokensBefore: usage.tokens, summaryText: result.summary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens });
+				finalShrinkVerdict = verdict;
+				shadowShrinkVerdict = verdict;
 				if (!verdict.ok) {
 					recordCuratorFailure({ failureClass: verdict.inflated ? "inflated-result" : "no-progress", attemptKey: attemptKey + ":shrink", detail: verdict.reason, consumers: contextConsumers((liveMessages ?? preparation.messagesToSummarize) as readonly unknown[]) });
 					if (config.failure.failClosedOnExhaustion) {
@@ -2698,6 +2835,8 @@ export default function (pi: ExtensionAPI) {
 					}
 					const fallbackSummary = deterministicFallbackSummary(extractMessageLines(preparation.messagesToSummarize as readonly unknown[]), { maxChars: config.failure.fallbackMaxChars, reason: verdict.reason });
 					const fallbackVerdict = evaluateShrink({ tokensBefore: usage.tokens, summaryText: fallbackSummary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens });
+					finalShrinkVerdict = fallbackVerdict;
+					shadowShrinkVerdict = fallbackVerdict;
 					if (!fallbackVerdict.ok) {
 						setStatusOnce(ctx, "mid-run compact failed", "error");
 						notifySafe(ctx, "Mid-run auto-compact aborted: " + verdict.reason + "; deterministic fallback also failed (" + fallbackVerdict.reason + "). Continuing without compaction.", "warning");
@@ -2710,12 +2849,16 @@ export default function (pi: ExtensionAPI) {
 				const assessed = withExactness(acceptedResult, { messages: preparation.messagesToSummarize, firstKeptEntryId: result.firstKeptEntryId, ctx, exactness: config.exactness });
 				const reusedGate = gateRejected && acceptedResult === result ? gateRejected : undefined;
 				const verdict = reusedGate ?? evaluateGate({ summaryText: assessed.summary, modelSummaryText: acceptedResult.summary, regionMessages: summarisedMessages, tokensBefore: usage.tokens, config: config.gate, requiredSections: requiredSectionsForGate() });
+				finalGateVerdict = verdict;
+				if (acceptedResult === result) shadowGateVerdict = verdict;
 				if (!reusedGate) recordPhase5Edit({ kind: "acceptance-gate", boundary: "turn_end", what: "checkpoint acceptance verdict", why: verdict.reason, before: acceptedResult.summary, after: assessed.summary, attemptKey });
 				if (!verdict.accepted) {
 					const fallbackSummary = deterministicFallbackSummary(extractMessageLines(summarisedMessages as readonly unknown[]), { maxChars: config.failure.fallbackMaxChars, reason: "acceptance gate rejection" });
 					const fallbackBase = { ...result, summary: fallbackSummary };
 					const fallbackAssessed = withExactness(fallbackBase, { messages: preparation.messagesToSummarize, firstKeptEntryId: result.firstKeptEntryId, ctx, exactness: config.exactness });
 					const fallbackVerdict = evaluateGate({ summaryText: fallbackAssessed.summary, modelSummaryText: fallbackSummary, regionMessages: summarisedMessages, tokensBefore: usage.tokens, config: config.gate, requiredSections: requiredSectionsForGate() });
+					finalGateVerdict = fallbackVerdict;
+					shadowGateVerdict = fallbackVerdict;
 					recordPhase5Edit({ kind: "acceptance-gate-fallback", boundary: "turn_end", what: "deterministic fallback after gate rejection", why: fallbackVerdict.reason, before: acceptedResult.summary, after: fallbackAssessed.summary, attemptKey: attemptKey + ":gate-fallback" });
 					if (!fallbackVerdict.accepted && config.gate.failClosedOnExhaustion) {
 						setStatusOnce(ctx, "mid-run compact failed", "error");
@@ -2740,6 +2883,31 @@ export default function (pi: ExtensionAPI) {
 				const modifiedFiles = [...(effectivePreparation.fileOps?.edited ?? []), ...(effectivePreparation.fileOps?.written ?? [])];
 				const modifiedSet = new Set(modifiedFiles);
 				checkpoint = withReinjection(checkpoint, { ctx, snapshot: liveReinjectSnapshot(ctx, liveMessages ?? preparation.messagesToSummarize, { readFiles: [...(effectivePreparation.fileOps?.read ?? [])].filter((path) => !modifiedSet.has(path)), modifiedFiles }), reinject: config.reinject });
+			}
+			if (config.shadow.enabled) {
+				recordShadowProposal(ctx, {
+					boundary: "turn_end",
+					kind: "compaction",
+					tokensBefore: usage.tokens,
+					triggerTokens,
+					contextWindow: usage.contextWindow,
+					turnIndex: event.turnIndex ?? null,
+					firstKeptEntryId: checkpoint.firstKeptEntryId,
+					isSplitTurn: preparation.isSplitTurn ?? null,
+					attemptKey,
+					summary: checkpoint.summary,
+					modelSummaryText: acceptedResult.summary,
+					regionMessages: summarisedMessages,
+					estimatedTokensAfter: (checkpoint as { estimatedTokensAfter?: number }).estimatedTokensAfter ?? null,
+					usage: checkpoint.usage ?? null,
+					maskEdits: withSummary ? maskEditsOf(candidate!.plan) : [],
+					gate: gateRecordOf(finalGateVerdict ?? shadowGateVerdict),
+					failure: failureRecordOf(finalShrinkVerdict ?? shadowShrinkVerdict),
+					agency: { enabled: config.agency.enabled, tier: agencyTier ?? null },
+					extra: { withSummaryMaskDrafts: withSummary?.drafts.length ?? 0, summarizerConfigured: summarizerConfigured ?? null },
+				});
+				setStatusOnce(ctx, "shadow \u00b7 compaction proposal logged \u00b7 context " + percent.toFixed(0) + "%", "info");
+				return;
 			}
 			noteCompactionSuccess(usage.tokens);
 			return {
@@ -2788,7 +2956,7 @@ export default function (pi: ExtensionAPI) {
 		const summarizerOverride = effectiveSummarizer(config, ctx.model);
 		const summarizerConfigured =
 			summarizerOverride.model !== undefined || summarizerOverride.thinking !== undefined;
-		if (!config.exactness.enabled && !summarizerConfigured && !config.reinject.enabled && !config.failure.enabled && !config.gate.enabled && !config.hooks.enabled && !config.standard.enabled) return;
+		if (!config.exactness.enabled && !summarizerConfigured && !config.reinject.enabled && !config.failure.enabled && !config.gate.enabled && !config.hooks.enabled && !config.standard.enabled && !config.shadow.enabled) return;
 		const sbcAttemptKey = "session_before_compact:" + sessionGeneration + ":" + preparation.firstKeptEntryId + ":" + String(preparation.tokensBefore);
 		let sbcDeadline: ReturnType<typeof withDeadline> | undefined;
 		try {
@@ -2828,6 +2996,8 @@ export default function (pi: ExtensionAPI) {
 			sbcDeadline = withDeadline(event.signal, resolveSummariseBudget(config.hooks).deadlineMs);
 			let result: CompactedCheckpoint | undefined;
 			let gateRejected: GateVerdict | undefined;
+			let shadowGateVerdict: GateVerdict | undefined;
+			let shadowShrinkVerdict: ReturnType<typeof evaluateShrink> | undefined;
 			const sbcAttemptLimit = Math.max(config.failure.enabled ? Math.max(1, Math.floor(config.failure.maxAttempts) || 1) : 1, config.gate.enabled ? Math.max(1, Math.floor(config.gate.maxAttempts) || 1) : 1);
 			for (let attempt = 1; attempt <= sbcAttemptLimit; attempt++) {
 				result = summarizer
@@ -2877,6 +3047,7 @@ export default function (pi: ExtensionAPI) {
 				if (config.gate.enabled) {
 					const gateAssessed = withExactness(producedResult, { messages: preparation.messagesToSummarize, firstKeptEntryId: producedResult.firstKeptEntryId, ctx, exactness: config.exactness });
 					const gateVerdict = evaluateGate({ summaryText: gateAssessed.summary, modelSummaryText: producedResult.summary, regionMessages: sbcRegionMessages, tokensBefore: preparation.tokensBefore, config: config.gate, requiredSections: requiredSectionsForGate() });
+					shadowGateVerdict = gateVerdict;
 					recordPhase5Edit({ kind: "acceptance-gate", boundary: "session_before_compact", what: "checkpoint acceptance verdict", why: gateVerdict.reason, before: producedResult.summary, after: gateAssessed.summary, attemptKey: sbcAttemptKey + ":gate" + attempt });
 					if (!gateVerdict.accepted) {
 						gateRejected = gateVerdict.accepted ? undefined : gateVerdict;
@@ -2887,8 +3058,12 @@ export default function (pi: ExtensionAPI) {
 			}
 			if (!result) throw new Error("session_before_compact produced no checkpoint");
 			let acceptedResult = result;
+			let finalGateVerdict: GateVerdict | undefined;
+			let finalShrinkVerdict: ReturnType<typeof evaluateShrink> | undefined;
 			if (config.failure.enabled) {
 				const verdict = evaluateShrink({ tokensBefore: preparation.tokensBefore, summaryText: result.summary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens });
+				finalShrinkVerdict = verdict;
+				shadowShrinkVerdict = verdict;
 				if (!verdict.ok) {
 					recordCuratorFailure({ failureClass: verdict.inflated ? "inflated-result" : "no-progress", attemptKey: sbcAttemptKey + ":shrink", detail: verdict.reason, consumers: contextConsumers((liveMessages ?? preparation.messagesToSummarize) as readonly unknown[]) });
 					if (config.failure.failClosedOnExhaustion) {
@@ -2897,6 +3072,8 @@ export default function (pi: ExtensionAPI) {
 					}
 					const fallbackSummary = deterministicFallbackSummary(extractMessageLines(preparation.messagesToSummarize as readonly unknown[]), { maxChars: config.failure.fallbackMaxChars, reason: verdict.reason });
 					const fallbackVerdict = evaluateShrink({ tokensBefore: preparation.tokensBefore, summaryText: fallbackSummary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens });
+					finalShrinkVerdict = fallbackVerdict;
+					shadowShrinkVerdict = fallbackVerdict;
 					if (!fallbackVerdict.ok) {
 						if (summarizerConfigured) {
 							notifySafe(ctx, "Configured summarizer result aborted: " + verdict.reason + "; deterministic fallback also failed. Compaction cancelled.", "error");
@@ -2913,12 +3090,16 @@ export default function (pi: ExtensionAPI) {
 				const assessed = withExactness(acceptedResult, { messages: preparation.messagesToSummarize, firstKeptEntryId: result.firstKeptEntryId, ctx, exactness: config.exactness });
 				const reusedGate = gateRejected && acceptedResult === result ? gateRejected : undefined;
 				const verdict = reusedGate ?? evaluateGate({ summaryText: assessed.summary, modelSummaryText: acceptedResult.summary, regionMessages, tokensBefore: preparation.tokensBefore, config: config.gate, requiredSections: requiredSectionsForGate() });
+				finalGateVerdict = verdict;
+				if (acceptedResult === result) shadowGateVerdict = verdict;
 				if (!reusedGate) recordPhase5Edit({ kind: "acceptance-gate", boundary: "session_before_compact", what: "checkpoint acceptance verdict", why: verdict.reason, before: acceptedResult.summary, after: assessed.summary, attemptKey: sbcAttemptKey });
 				if (!verdict.accepted) {
 					const fallbackSummary = deterministicFallbackSummary(extractMessageLines(regionMessages), { maxChars: config.failure.fallbackMaxChars, reason: "acceptance gate rejection" });
 					const fallbackBase = { ...result, summary: fallbackSummary };
 					const fallbackAssessed = withExactness(fallbackBase, { messages: preparation.messagesToSummarize, firstKeptEntryId: result.firstKeptEntryId, ctx, exactness: config.exactness });
 					const fallbackVerdict = evaluateGate({ summaryText: fallbackAssessed.summary, modelSummaryText: fallbackSummary, regionMessages, tokensBefore: preparation.tokensBefore, config: config.gate, requiredSections: requiredSectionsForGate() });
+					finalGateVerdict = fallbackVerdict;
+					shadowGateVerdict = fallbackVerdict;
 					recordPhase5Edit({ kind: "acceptance-gate-fallback", boundary: "session_before_compact", what: "deterministic fallback after gate rejection", why: fallbackVerdict.reason, before: acceptedResult.summary, after: fallbackAssessed.summary, attemptKey: sbcAttemptKey + ":gate-fallback" });
 					if (!fallbackVerdict.accepted && config.gate.failClosedOnExhaustion) {
 						notifySafe(ctx, "Compaction rejected by acceptance gate and fail-closed: " + verdict.reason + "; deterministic fallback also failed (" + fallbackVerdict.reason + "). Compaction cancelled.", "error");
@@ -2942,6 +3123,29 @@ export default function (pi: ExtensionAPI) {
 				const modifiedFiles = [...(preparation.fileOps?.edited ?? []), ...(preparation.fileOps?.written ?? [])];
 				const modifiedSet = new Set(modifiedFiles);
 				checkpoint = withReinjection(checkpoint, { ctx, snapshot: liveReinjectSnapshot(ctx, liveMessages ?? preparation.messagesToSummarize, { readFiles: [...(preparation.fileOps?.read ?? [])].filter((path) => !modifiedSet.has(path)), modifiedFiles }), reinject: config.reinject });
+			}
+			if (config.shadow.enabled) {
+				recordShadowProposal(ctx, {
+					boundary: "session_before_compact",
+					kind: "compaction",
+					tokensBefore: preparation.tokensBefore,
+					triggerTokens: null,
+					contextWindow: ctx.getContextUsage()?.contextWindow ?? null,
+					firstKeptEntryId: checkpoint.firstKeptEntryId,
+					isSplitTurn: preparation.isSplitTurn ?? null,
+					attemptKey: sbcAttemptKey,
+					summary: checkpoint.summary,
+					modelSummaryText: acceptedResult.summary,
+					regionMessages: sbcRegionMessages,
+					estimatedTokensAfter: (checkpoint as { estimatedTokensAfter?: number }).estimatedTokensAfter ?? null,
+					usage: checkpoint.usage ?? null,
+					gate: gateRecordOf(finalGateVerdict ?? shadowGateVerdict),
+					failure: failureRecordOf(finalShrinkVerdict ?? shadowShrinkVerdict),
+					agency: { enabled: config.agency.enabled, tier: null },
+					extra: { summarizerConfigured, reason: (event as { reason?: unknown }).reason ?? null },
+				});
+				setStatusOnce(ctx, "shadow \u00b7 compaction proposal logged \u00b7 cancelled Pi compaction", "info");
+				return { cancel: true };
 			}
 			noteCompactionSuccess(preparation.tokensBefore);
 			return { compaction: checkpoint };
@@ -2981,6 +3185,15 @@ export default function (pi: ExtensionAPI) {
 				spillDir,
 			);
 			if (!capped) return;
+			if (config.shadow.enabled) {
+				recordShadowProposal(ctx, {
+					boundary: "ingest",
+					kind: "ingest-cap",
+					maskEdits: [{ targetId: event.toolCallId, toolName: event.toolName, kind: "ingest-cap", reclaimedTokens: Math.ceil((capped.originalBytes - capped.cappedBytes) / 4), originalTokens: Math.ceil(capped.originalBytes / 4), stubTokens: Math.ceil(capped.cappedBytes / 4), sha256: capped.sha256, spillPath: capped.spillPath }],
+					extra: { originalBytes: capped.originalBytes, cappedBytes: capped.cappedBytes, spillWritten: false },
+				});
+				return;
+			}
 			writeCapSpill(
 				capped,
 				event.content
@@ -3026,6 +3239,10 @@ export default function (pi: ExtensionAPI) {
 		if (!candidate) return;
 		const masked = applyMaskOnly(ctx, candidate, projection.entries, triggerTokens, usage.tokens, "agent_before_settle");
 		if (!masked) return;
+		if (config.shadow.enabled) {
+			setStatusOnce(ctx, "shadow \u00b7 idle mask proposal logged \u00b7 " + masked.edits.length + " results", "info");
+			return;
+		}
 		setStatusOnce(
 			ctx,
 			`idle mask · ${masked.edits.length} results · ~${masked.reclaimedTokens} tokens reclaimed`,
@@ -3138,11 +3355,12 @@ export default function (pi: ExtensionAPI) {
 				config.agency = { ...DEFAULT_AGENCY_CONFIG };
 				config.hooks = { ...DEFAULT_HOOKS_CONFIG };
 				config.standard = { ...DEFAULT_SUMMARY_STANDARD_CONFIG };
-				writeConfig({ summariser: config.summariser, prepareAhead: config.prepareAhead, reinject: config.reinject, trigger: config.trigger, failure: config.failure, gate: config.gate, editLedger: config.editLedger, agency: config.agency, hooks: config.hooks, standard: config.standard });
+				config.shadow = { ...DEFAULT_SHADOW_CONFIG };
+				writeConfig({ summariser: config.summariser, prepareAhead: config.prepareAhead, reinject: config.reinject, trigger: config.trigger, failure: config.failure, gate: config.gate, editLedger: config.editLedger, agency: config.agency, hooks: config.hooks, standard: config.standard, shadow: config.shadow });
 				config = loadConfig(config);
 				curatorBreaker.resetSession();
 				agencyMeter.resetSession();
-				ctx.ui.notify("Summariser, prepare-ahead, Phase 4 and Phase 5 config reset to defaults", "info");
+				ctx.ui.notify("Summariser, prepare-ahead, Phase 4, Phase 5 and Phase 6 config reset to defaults", "info");
 				return;
 			}
 			const cap = triggerWindowCap(ctx.model, ctx);
@@ -3155,6 +3373,7 @@ export default function (pi: ExtensionAPI) {
 					: "aux window: not configured",
 				`phase4 reinject ${config.reinject.enabled ? "ON" : "off"} · trigger ${config.trigger.enabled ? "ON" : "off"} · failure ${config.failure.enabled ? "ON" : "off"}`,
 				`phase5 gate ${config.gate.enabled ? "ON" : "off"} · standard ${config.standard.enabled ? "ON" : "off"} · hooks ${config.hooks.enabled ? "ON" : "off"} · agency ${config.agency.enabled ? "ON" : "off"} · edits ${config.editLedger.enabled ? "ON" : "off"}`,
+				`phase6 shadow ${config.shadow.enabled ? "ON" : "off"} · log ${resolveShadowLogFile(getAgentDir(), config.shadow)} · proposals ${readShadowProposals(resolveShadowLogFile(getAgentDir(), config.shadow)).length}`,
 				`agency ${agencyMeter.describe()} · edit ledger ${EDIT_LEDGER_FILE}`,
 				`curator breaker ${curatorBreaker.describe()} · ledger ${CURATOR_LEDGER_FILE}`,
 				`prepare-ahead ${config.prepareAhead.enabled ? "ON" : "off"} · margin ${config.prepareAhead.marginPercent}% · budget ${config.prepareAhead.maxDiscarded} discarded`,
@@ -3191,6 +3410,20 @@ export default function (pi: ExtensionAPI) {
 			estimateTokens({ role: "user", content, timestamp: Date.now() });
 		if (projected < triggerTokensForUsage(ctx, usage, projected))
 			return { action: "continue" };
+
+		if (config.shadow.enabled) {
+			recordShadowProposal(ctx, {
+				boundary: "input",
+				kind: "preflight",
+				tokensBefore: usage.tokens,
+				triggerTokens: triggerTokensForUsage(ctx, usage, projected),
+				contextWindow: usage.contextWindow,
+				modelKey: modelKey(ctx.model) ?? null,
+				extra: { projectedTokens: projected },
+			});
+			setStatusOnce(ctx, "shadow \u00b7 preflight proposal logged \u00b7 prompt sent uncompacted", "info");
+			return { action: "continue" };
+		}
 
 		const gen = sessionGeneration;
 		const projectedPercent = ((projected / usage.contextWindow) * 100).toFixed(1);
