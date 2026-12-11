@@ -57,6 +57,63 @@ During a multi-turn agent run, context grows as tool calls execute. The extensio
 ```
 
 Alignment is **off by default** and is no longer required for mid-run compaction at your configured threshold.
+## Summarizer model & reasoning effort (opt-in)
+
+By default every summary is written by the **session model at the session's
+current thinking level**. Pi caps the summary at that model's output limit
+(`maxTokens`), so a lane on a small-output model fails every compaction with
+"generation hit the token cap". Configure a different summarizer in
+`pi-auto-compact.json` — it applies to both the mid-run `turn_end` path and
+Pi's own `/compact` / threshold / overflow paths (via
+`session_before_compact`):
+
+```json
+{
+  "summarizer": {
+    "model": "provider/model-id",
+    "thinking": "low"
+  }
+}
+```
+
+- `model` is a `provider/model` key. A bare model id is also accepted: it is
+  resolved against the session model's provider first, then by unique id
+  across the registry. An **unknown model fails loudly**, naming the
+  configured value — it never silently falls back to the session model, which
+  would hide the typo behind the very token-cap failure this setting fixes.
+- `thinking` is a Pi thinking level (`off`, `minimal`, `low`, `medium`,
+  `high`, `xhigh`, `max`). Absent or invalid, the session's current level
+  is used; an invalid value is dropped alone rather than replaced with an
+  effort nobody chose.
+- Per-session-model overrides resolve exactly like `modelThresholds`
+  (exact `provider/model`, then exact id, then the most-specific `*`
+  wildcard, then the top-level fields above):
+
+```json
+{
+  "summarizer": {
+    "model": "provider/default-summarizer",
+    "thinking": "low",
+    "modelOverrides": {
+      "qwen/qwen4-worker": { "model": "provider/big-output-model", "thinking": "off" },
+      "*/gpt-*": { "thinking": "minimal" }
+    }
+  }
+}
+```
+
+Manage it without editing JSON:
+
+```text
+/compact-threshold summarizer                              # show effective summarizer
+/compact-threshold summarizer provider/model low           # set model + thinking
+/compact-threshold summarizer reset                        # clear (session model again)
+/compact-threshold                                         # also reports the summarizer
+```
+
+With nothing configured, behaviour is byte-identical to before this setting
+existed. It is opt-in only — no fleet-wide default is imposed by code.
+
 
 The boundary is a **completed tool batch**, not each individual tool call:
 

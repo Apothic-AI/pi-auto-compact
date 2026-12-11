@@ -496,3 +496,64 @@ no validity checks or discard accounting. Phase 2's `maskSummariserInput` lever 
 meaningful again only by giving up the cache hit, which the Phase 3 measurement priced as the
 larger loss.
 
+---
+
+## 2026-12-11 — Configurable summarizer model + reasoning effort (swarm-rk68)
+
+**Problem.** Pi's `compact()` summarises with the session model at the session's
+current thinking level, capped by that model's `maxTokens`. The qwen4-worker lane
+failed every turn with "generation hit the token cap" (an 8192-token output cap):
+the extension was trigger-only, Pi's compaction settings carry no model/effort
+config, and there was no way to point summarisation at a larger-output model or a
+different effort. Pi's sanctioned extension route is `session_before_compact` /
+supplying the model to `compact()` (docs/compaction.md, custom-compaction example).
+
+**Change.** Added an opt-in `summarizer` block to `pi-auto-compact.json`:
+`model` (`provider/model`, or a bare id resolved against the session model's
+provider first, then by unique registry id), `thinking` (`off` | `minimal` |
+`low` | `medium` | `high` | `xhigh` | `max`), and per-session-model
+`modelOverrides` resolved exact > wildcard > top-level, exactly like
+`modelThresholds`. Wired into both paths this extension owns — the `turn_end`
+boundary `compact()` call and `session_before_compact` (which now also arms when
+exactness is disabled but a summarizer is configured). `/compact-threshold
+summarizer [<provider/model> [thinking]|reset]` manages and shows it, and the
+bare `/compact-threshold` report includes the effective summarizer when one is
+configured. An unknown configured model fails loudly naming the value: `turn_end`
+warns and continues without compaction under its existing failure policy, and
+`session_before_compact` cancels (`{ cancel: true }`) with an error notify
+instead of silently summarising with the session model.
+
+**Why this approach.** Unconfigured returns the session model/thinking pair
+untouched, so behaviour is byte-identical to before and nothing is imposed
+fleet-wide by a code default — the hard constraint for this bead. Rejected:
+(a) any fleet-wide default model/effort; (b) silent fallback to the session model
+when the configured name does not resolve, which would hide a typo behind the
+very token-cap failure the setting exists to fix; (c) substituting a guessed
+effort for an invalid `thinking` value — it is dropped alone, falling back to
+the session level. The threshold wildcard matcher was extracted as
+`wildcardPatternMatches` so summarizer patterns cannot drift from threshold
+semantics. Extension over Pi core, per standing rule; no `settings.json` writes.
+
+**Tested against.** Pre-change baseline on d2a0c73: typecheck rc=0, `npm test`
+161 pass / 0 fail. Final tree: typecheck clean; `npm test` **166 pass / 0 fail**
+(161 + 5 new deterministic smoke arms: unset pins the session pair at the summary
+call; configured `provider/model` + thinking reach `streamSimple`, including
+bare-id resolution and invalid-thinking drop-alone; unknown model fails loudly on
+both paths with the provider never called; per-model override exact > wildcard >
+top-level rides `session_before_compact` with exactness off; command
+set/show/validate/reset, completions 4 -> 5). Red-proof: base tree d2a0c73 plus
+only the new `test/smoke.ts` gives `node --test test/smoke.ts` rc=1, 38 pass /
+5 fail — exactly the configured, unknown-model, override, command and completions
+arms fail, while the unset-default arm passes on both trees by design (it pins
+the unchanged behaviour).
+
+**Not done, and stated as such.** No live install, no real-provider end-to-end,
+and no Qwen4-lane pane verification: the leader lands, installs and verifies per
+the bead's Done criteria. Branch summarisation (`/tree`) is untouched, and when
+neither exactness nor a summarizer is configured Pi's own path is exactly as
+before.
+
+**If reverted.** Summaries return to session-model-only and small-output lanes
+hit the token cap again; nothing else depended on this block, whose default is
+empty.
+
