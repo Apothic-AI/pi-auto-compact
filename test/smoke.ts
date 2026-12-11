@@ -14,10 +14,11 @@
  * extension module resolves CONFIG_FILE.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	createAssistantMessageEventStream,
 	type AssistantMessage,
@@ -1514,5 +1515,53 @@ test("turn_end preserves cumulative readFiles and modifiedFiles across fromHook 
 	} finally {
 		writeConfig({ threshold: 78 });
 		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("package.json pi.extensions names only factory entry points; masking.ts is not an entry (swarm-pnjv)", () => {
+	const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+	const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as {
+		pi?: { extensions?: unknown };
+	};
+	const entries = pkg.pi?.extensions;
+	assert.ok(Array.isArray(entries) && entries.length > 0, "package.json pi.extensions must be a non-empty array");
+	const matched: string[] = [];
+	for (const entry of entries as unknown[]) {
+		assert.equal(typeof entry, "string", "every pi.extensions entry must be a string path");
+		const star = (entry as string).indexOf("*");
+		if (star === -1) {
+			matched.push(entry as string);
+			continue;
+		}
+		assert.equal((entry as string).indexOf("*", star + 1), -1, `only simple single-* globs are expanded by this arm: ${entry}`);
+		const prefix = (entry as string).slice(0, star);
+		const suffix = (entry as string).slice(star + 1);
+		const lastSlash = prefix.lastIndexOf("/");
+		const dirPart = lastSlash >= 0 ? prefix.slice(0, lastSlash + 1) : "./";
+		const basePrefix = lastSlash >= 0 ? prefix.slice(lastSlash + 1) : prefix;
+		const dirAbs = join(repoRoot, dirPart);
+		const hits = readdirSync(dirAbs)
+			.filter((name) => name.startsWith(basePrefix) && name.endsWith(suffix))
+			.sort();
+		assert.ok(hits.length > 0, `pi.extensions glob matched no files: ${entry}`);
+		for (const name of hits) matched.push(join(dirPart, name));
+	}
+	const normalized = matched.map((p) => p.replace(/^\.\//, ""));
+	assert.ok(
+		normalized.includes("extensions/auto-compact.ts"),
+		`expansion must reach the real entry point; matched: ${normalized.join(", ")}`,
+	);
+	assert.ok(
+		!normalized.includes("extensions/masking.ts"),
+		`extensions/masking.ts is a library with no default factory and must not be a pi.extensions entry; pi.extensions=${JSON.stringify(entries)} matched: ${normalized.join(", ")}`,
+	);
+	for (const rel of normalized) {
+		const abs = join(repoRoot, rel);
+		assert.ok(existsSync(abs), `pi.extensions entry exists on disk: ${rel}`);
+		assert.match(
+			readFileSync(abs, "utf8"),
+			/^\s*export\s+default\b/m,
+			`pi.extensions entry must export a default factory (Pi fails to load it otherwise): ${rel}`,
+		);
 	}
 });

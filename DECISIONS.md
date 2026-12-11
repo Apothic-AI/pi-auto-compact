@@ -557,3 +557,55 @@ before.
 hit the token cap again; nothing else depended on this block, whose default is
 empty.
 
+---
+
+## 2026-12-11 — package.json names only the real extension entry point (swarm-pnjv)
+
+**Problem.** `package.json` declared `"pi": {"extensions": ["./extensions/*.ts"]}`.
+Since `extensions/masking.ts` landed beside `auto-compact.ts` (ac08ecf,
+swarm-c6v4.4), Pi expands that wildcard and loads `masking.ts` as an extension.
+It is a library — imported by `auto-compact.ts` and by the tests — with no
+default factory export, so Pi exits 1 ("Extension does not export a valid
+factory function"; measured live twice by the leader, on `pi --list-models`
+and `pi --mode rpc --no-session`). Every build from c6v4.4 onward, including
+the published `v1.4.0-apothic.2`, cannot start when installed. The suite never
+caught it because every test imports `masking.ts` as a library and none loads
+the package the way Pi does.
+
+**Change.** `pi.extensions` is now the explicit
+`["./extensions/auto-compact.ts"]` — the only file in `extensions/` with a
+default factory (`export default function (pi: ExtensionAPI)`). `masking.ts`
+is not moved, renamed or edited: `auto-compact.ts` imports it as
+`./masking.ts` and the tests import it by the same path. `auto-compact.ts`
+itself is untouched. A deterministic arm in `test/smoke.ts` reads
+`package.json`, expands each `pi.extensions` entry (literal path or simple
+single-`*` glob) against the extensions directory, and asserts that
+`extensions/auto-compact.ts` is in the matched set, `extensions/masking.ts`
+is not, and every matched file carries a default export.
+
+**Why this approach.** Naming only the real entry point is the smallest change
+that makes the manifest true. Moving `masking.ts` out of `extensions/` would
+break its importers for no benefit, and giving it a default factory would
+register a library as an extension. The explicit list also fails closed: a
+future library file added to `extensions/` is not silently promoted to an
+entry point — it must be named, and the new arm then requires it to export a
+factory.
+
+**Tested against.** `npm run typecheck` rc=0; `npm test` **205 pass / 0 fail**
+(204 baseline at 27cf35b + 1 new arm). Red-proof: with the pre-fix wildcard
+restored from `git show 27cf35b:package.json`, the new arm fails rc=1 for the
+masking reason — `pi.extensions=["./extensions/*.ts"] matched:
+extensions/auto-compact.ts, extensions/masking.ts` — not a crash; with the
+explicit list the same arm passes. `git diff --check` clean.
+
+**Not done, and stated as such.** No tag, push, install or live-dir change:
+the leader lands this commit as `v1.4.0-apothic.3`, pushes the tag to Apothic
+only, reinstalls clean and re-verifies RPC start plus a real compaction. The
+published `v1.4.0-apothic.2` remains defective and must not be reinstalled
+without this fix; the c6v4.7 build on `4c855f9` still carries the wildcard and
+needs this fix cherry-picked before any install.
+
+**If reverted.** Pi cannot start on any install of this package: the wildcard
+again loads the `masking.ts` library as an extension and exits 1, and the new
+arm goes red with it.
+
