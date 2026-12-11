@@ -1,0 +1,7 @@
+{
+  "input": 0.0461764705882353,
+  "cached_input": 0.0023088235294117646,
+  "cache_write_input": 0.05772058823529412,
+  "output": 0.23088235294117648,
+  "source": "subrouterctl -o json model pricing, row claude-sonnet-5-5, fxpayback provider_prices (billing_expr p*0.314 cr*0.0157 cc*0.3925 c*1.57 CNY/1M divided by 6.8; sheet input_price is USD-normalised), fetched 2026-12-11T05:44Z"
+}

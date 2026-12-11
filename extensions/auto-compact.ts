@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
 	appendFileSync,
 	mkdirSync,
@@ -7,8 +8,10 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import type { Message } from "@earendil-works/pi-ai/compat";
 import {
 	compact,
+	convertToLlm,
 	DEFAULT_COMPACTION_SETTINGS,
 	estimateTokens,
 	getAgentDir,
@@ -26,7 +29,6 @@ import {
 } from "../exactness/render.ts";
 import {
 	allowMaskOnly,
-	applyPlanToMessages,
 	capAtIngestion,
 	DEFAULT_MASKING_CONFIG,
 	detectPerTurnFiring,
@@ -44,6 +46,31 @@ import {
 	validatePairing,
 	writeSpillFiles,
 } from "./masking.ts";
+import {
+	buildCheckpoint,
+	buildSummaryMessages,
+	capThresholdForWindow,
+	chooseSummariserModel,
+	DEFAULT_PREPARE_AHEAD_CONFIG,
+	DEFAULT_SUMMARISER_CONFIG,
+	estimateRequestTokens,
+	historyInstruction,
+	modelKeyOf,
+	PrepareAhead,
+	snapshotPrefix,
+	SUMMARY_PROMPT_VERSION,
+	type CheckpointPreparation,
+	type LaneThinkingLevel,
+	type ModelChoice,
+	type PrepareAheadConfig,
+	type PreparedCandidate,
+	type PrepareAheadLogRecord,
+	type SummariserConfig,
+	type SummariserDeps,
+	type SummaryUsage,
+	type WindowCap,
+	type CacheIdenticalPrefix,
+} from "../curator/index.ts";
 
 const DEFAULT_THRESHOLD = 78;
 /**
@@ -60,6 +87,8 @@ const STATUS_KEY = "pi-auto-compact";
 const CONFIG_FILE = join(getAgentDir(), "pi-auto-compact.json");
 /** Append-only record of every mask batch, so a per-turn wiring bug is visible after the fact. */
 const MASK_LEDGER_FILE = join(getAgentDir(), "pi-auto-compact-mask-ledger.jsonl");
+/** Append-only record of prepare-ahead candidates: prepared, spliced, discarded (with cost). */
+const PREPARE_LEDGER_FILE = join(getAgentDir(), "pi-auto-compact-prepare-ledger.jsonl");
 /** Pi's own settings file. Alignment writes one compaction budget per model into it. */
 const SETTINGS_FILE = join(getAgentDir(), "settings.json");
 /** Compaction errors meaning "the context is already as small as it can get" — safe to send the prompt anyway. */
@@ -78,6 +107,10 @@ interface PluginConfig {
 	exactness: ExactnessConfig;
 	/** Batched tool-result masking before summarising (see extensions/masking.ts). */
 	masking: MaskingConfig;
+	/** Cache-identical summarisation identity and request shape (Phase 3). */
+	summariser: SummariserConfig;
+	/** Background-prepared summary candidates (Phase 3). */
+	prepareAhead: PrepareAheadConfig;
 }
 
 function defaultConfig(): PluginConfig {
@@ -88,6 +121,8 @@ function defaultConfig(): PluginConfig {
 		alignedReserveTokens: {},
 		exactness: { ...DEFAULT_EXACTNESS_CONFIG },
 		masking: { ...DEFAULT_MASKING_CONFIG },
+		summariser: { ...DEFAULT_SUMMARISER_CONFIG },
+		prepareAhead: { ...DEFAULT_PREPARE_AHEAD_CONFIG },
 	};
 }
 
@@ -130,6 +165,75 @@ function parseMaskingConfig(raw: unknown, fallback: MaskingConfig): MaskingConfi
 
 function validThreshold(value: unknown): value is number {
 	return typeof value === "number" && Number.isFinite(value) && value >= MIN_THRESHOLD && value < MAX_THRESHOLD;
+}
+
+const REASONING_LEVELS = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+function finiteNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function boundedNumber(value: unknown, min: number, max: number, fallback: number): number {
+	const numeric = finiteNumber(value);
+	if (numeric === undefined) return fallback;
+	return Math.min(max, Math.max(min, numeric));
+}
+
+/**
+ * Parse the summariser block. Every value is config-generic: no model name or
+ * family is recognised here, and a missing aux triple falls back to the lane.
+ */
+function parseSummariserConfig(raw: unknown, fallback: SummariserConfig): SummariserConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	const mode = source.mode === "aux" || source.mode === "lane" ? source.mode : fallback.mode;
+	const auxSource = (source.aux && typeof source.aux === "object" && !Array.isArray(source.aux)
+		? source.aux
+		: null) as Record<string, unknown> | null;
+	const aux =
+		auxSource &&
+		typeof auxSource.provider === "string" &&
+		auxSource.provider.length > 0 &&
+		typeof auxSource.model === "string" &&
+		auxSource.model.length > 0
+			? {
+					provider: auxSource.provider,
+					model: auxSource.model,
+					reasoning:
+						typeof auxSource.reasoning === "string" && REASONING_LEVELS.has(auxSource.reasoning)
+							? auxSource.reasoning
+							: null,
+				}
+			: fallback.aux;
+	return {
+		mode,
+		aux,
+		maxSummaryTokens:
+			finiteNumber(source.maxSummaryTokens) !== undefined
+				? Math.max(256, Math.round(finiteNumber(source.maxSummaryTokens)!))
+				: fallback.maxSummaryTokens,
+		toolChoiceNone: typeof source.toolChoiceNone === "boolean" ? source.toolChoiceNone : fallback.toolChoiceNone,
+		windowHeadroomTokens:
+			finiteNumber(source.windowHeadroomTokens) !== undefined
+				? Math.max(0, Math.round(finiteNumber(source.windowHeadroomTokens)!))
+				: fallback.windowHeadroomTokens,
+	};
+}
+
+/** Parse the prepare-ahead block, keeping every out-of-range value at its default. */
+function parsePrepareAheadConfig(raw: unknown, fallback: PrepareAheadConfig): PrepareAheadConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	return {
+		enabled: typeof source.enabled === "boolean" ? source.enabled : fallback.enabled,
+		marginPercent: boundedNumber(source.marginPercent, 0, 25, fallback.marginPercent),
+		maxDiscarded: Math.round(boundedNumber(source.maxDiscarded, 0, 100, fallback.maxDiscarded)),
+		minTurnsBetweenPrepares: Math.round(
+			boundedNumber(source.minTurnsBetweenPrepares, 0, 100, fallback.minTurnsBetweenPrepares),
+		),
+		maxCandidateAgeMs: Math.round(
+			boundedNumber(source.maxCandidateAgeMs, 0, 7 * 24 * 60 * 60 * 1000, fallback.maxCandidateAgeMs),
+		),
+		timeoutMs: Math.round(boundedNumber(source.timeoutMs, 1000, 600_000, fallback.timeoutMs)),
+	};
 }
 
 function effectiveThreshold(config: PluginConfig, model: ExtensionContext["model"]): number {
@@ -178,6 +282,11 @@ function parseConfig(raw: unknown, fallback: PluginConfig): PluginConfig {
 				: fallback.alignedReserveTokens,
 		exactness: normaliseExactnessConfig(source.exactness),
 		masking: parseMaskingConfig((source as { masking?: unknown }).masking, fallback.masking),
+		summariser: parseSummariserConfig((source as { summariser?: unknown }).summariser, fallback.summariser),
+		prepareAhead: parsePrepareAheadConfig(
+			(source as { prepareAhead?: unknown }).prepareAhead,
+			fallback.prepareAhead,
+		),
 	};
 }
 
@@ -680,6 +789,239 @@ export default function (pi: ExtensionAPI) {
 		model ? `${model.provider}/${model.id}` : undefined;
 
 	// -----------------------------------------------------------------------
+	// Phase 3: cache-identical summaries and prepare-ahead
+	// -----------------------------------------------------------------------
+
+	/** Append-only evidence that survives the session; a counter resets, a ledger does not. */
+	const appendPrepareLedger = (record: PrepareAheadLogRecord): void => {
+		try {
+			mkdirSync(dirname(PREPARE_LEDGER_FILE), { recursive: true });
+			appendFileSync(PREPARE_LEDGER_FILE, `${JSON.stringify(record)}\n`, "utf8");
+		} catch {
+			// The ledger is evidence, never a reason to break a turn.
+		}
+	};
+
+	const prepareAhead = new PrepareAhead({
+		config: () => config.prepareAhead,
+		log: appendPrepareLedger,
+	});
+
+	/**
+	 * Hash of the auth material a summary call would use. Only the digest is kept:
+	 * a rotated pin or changed base URL must invalidate a candidate, but the key
+	 * must never reach a log, a session file or a report.
+	 */
+	const authFingerprintFor = async (
+		ctx: ExtensionContext,
+		model: NonNullable<ExtensionContext["model"]>,
+	): Promise<string | null> => {
+		try {
+			const resolved = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+			if (!resolved.ok) return null;
+			return createHash("sha256")
+				.update(
+					JSON.stringify({
+						provider: model.provider,
+						id: model.id,
+						baseUrl: resolved.baseUrl ?? (model as { baseUrl?: string }).baseUrl ?? "",
+						apiKey: resolved.apiKey ?? "",
+						headers: resolved.headers ?? {},
+					}),
+				)
+				.digest("hex");
+		} catch {
+			return null;
+		}
+	};
+
+	/** Config-generic summariser choice; no model name or family is special-cased here. */
+	const summariserChoice = (
+		ctx: ExtensionContext,
+		estimatedRequestTokens: number,
+	): ModelChoice | undefined => {
+		const lane = ctx.model;
+		if (!lane) return undefined;
+		const aux = config.summariser.aux;
+		const auxModel = aux ? (ctx.modelRegistry.find(aux.provider, aux.model) ?? null) : null;
+		const choice = chooseSummariserModel({
+			laneModel: lane,
+			laneThinkingLevel: ctx.thinkingLevel,
+			mode: config.summariser.mode,
+			auxModel,
+			auxReasoning: (aux?.reasoning ?? undefined) as LaneThinkingLevel | undefined,
+			estimatedRequestTokens,
+			headroomTokens: config.summariser.windowHeadroomTokens,
+		});
+		if (choice.windowFallback) prepareAhead.recordWindowFallback(choice.reason ?? "aux window");
+		return choice;
+	};
+
+	const summariserIdentity = (ctx: ExtensionContext, choice: ModelChoice): string =>
+		`${ctx.model ? modelKeyOf(ctx.model, ctx.thinkingLevel) : "no-lane"}|${modelKeyOf(choice.model, choice.thinkingLevel)}`;
+
+	const summaryDeps = (ctx: ExtensionContext): SummariserDeps => ({
+		streamSimple: (model, context, options) =>
+			ctx.modelRegistry.streamSimple(
+				model,
+				context,
+				options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
+			),
+	});
+
+	const estimateSummariserRequest = (prefix: CacheIdenticalPrefix, update: boolean): number =>
+		estimateRequestTokens(buildSummaryMessages(prefix, historyInstruction({ update })));
+
+	/**
+	 * The exact LLM message list Pi would send. `llmMessages` is the boundary preview's
+	 * converted list and is the cache-identical prefix. Older/partial harness shapes may
+	 * expose only `contextMessages`; converting those is still the same content. When
+	 * neither exists the caller degrades to Pi's own compact() rather than inventing a
+	 * prefix it cannot prove was sent.
+	 */
+	const liveRequestMessages = (event: {
+		context?: { llmMessages?: readonly Message[]; contextMessages?: readonly unknown[] };
+	}): Message[] | null => {
+		const preview = event.context as unknown as
+			| { llmMessages?: readonly Message[]; contextMessages?: readonly unknown[] }
+			| undefined;
+		if (preview?.llmMessages) return [...preview.llmMessages];
+		if (preview?.contextMessages) return convertToLlm(preview.contextMessages as never) as Message[];
+		return null;
+	};
+
+	/** Build the synchronous checkpoint through the cache-identical request shape. */
+	const summariseNow = async (
+		ctx: ExtensionContext,
+		preparation: CheckpointPreparation,
+		liveMessages: readonly Message[],
+		signal: AbortSignal | undefined,
+		customInstructions?: string,
+	) => {
+		const prefix = snapshotPrefix(liveMessages);
+		const estimate = Math.max(
+			estimateSummariserRequest(prefix, false),
+			estimateSummariserRequest(prefix, Boolean(preparation.previousSummary)),
+		);
+		const choice = summariserChoice(ctx, estimate);
+		if (!choice) throw new Error("no summariser model is available");
+		return buildCheckpoint(summaryDeps(ctx), {
+			prefix,
+			preparation,
+			model: choice.model,
+			thinkingLevel: choice.thinkingLevel,
+			signal,
+			customInstructions,
+			maxSummaryTokens: config.summariser.maxSummaryTokens,
+			toolChoiceNone: config.summariser.toolChoiceNone,
+		});
+	};
+
+	/** Take a valid candidate at the boundary, or discard it with a counted reason. */
+	const takePreparedCandidate = async (
+		ctx: ExtensionContext,
+		liveMessages: readonly Message[],
+		entries: Parameters<typeof prepareBoundaryCompaction>[0],
+	): Promise<PreparedCandidate | undefined> => {
+		const prefix = snapshotPrefix(liveMessages);
+		const estimate = Math.max(estimateSummariserRequest(prefix, false), estimateSummariserRequest(prefix, true));
+		const choice = summariserChoice(ctx, estimate);
+		const identity = choice ? summariserIdentity(ctx, choice) : "no-model";
+		const fingerprint = choice ? await authFingerprintFor(ctx, choice.model) : null;
+		const result = prepareAhead.take({
+			generation: sessionGeneration,
+			modelKey: identity,
+			promptVersion: SUMMARY_PROMPT_VERSION,
+			authFingerprint: fingerprint,
+			entries,
+			llmMessages: liveMessages,
+			nowMs: Date.now(),
+		});
+		return result.kind === "spliced" ? result.candidate : undefined;
+	};
+
+	/**
+	 * Start a background candidate inside the margin below the trigger. The summary is
+	 * produced from a SNAPSHOT of the live request messages; the live transcript is
+	 * never mutated and the lane's own abort signal is never passed to the background
+	 * call (it aborts at the turn boundary, which would kill every candidate).
+	 */
+	const startPreparedCandidate = async (input: {
+		ctx: ExtensionContext;
+		liveMessages: readonly Message[];
+		entries: Parameters<typeof prepareBoundaryCompaction>[0];
+		preparation: CheckpointPreparation;
+		turnIndex: number | undefined;
+		percent: number;
+		threshold: number;
+		willContinue: boolean;
+		completed: boolean;
+		alreadyCompacting: boolean;
+	}): Promise<void> => {
+		const prefix = snapshotPrefix(input.liveMessages);
+		const update = Boolean(input.preparation.previousSummary);
+		const estimate = Math.max(estimateSummariserRequest(prefix, false), estimateSummariserRequest(prefix, update));
+		const choice = summariserChoice(input.ctx, estimate);
+		if (!choice) return;
+		const fingerprint = await authFingerprintFor(input.ctx, choice.model);
+		if (!fingerprint) return;
+		const startedAt = Date.now();
+		prepareAhead.maybePrepare({
+			percent: input.percent,
+			threshold: input.threshold,
+			willContinue: input.willContinue,
+			completed: input.completed,
+			alreadyCompacting: input.alreadyCompacting,
+			turnIndex: input.turnIndex,
+			generation: sessionGeneration,
+			modelKey: summariserIdentity(input.ctx, choice),
+			promptVersion: SUMMARY_PROMPT_VERSION,
+			authFingerprint: fingerprint,
+			nowMs: Date.now(),
+			prefix,
+			entries: [...input.entries],
+			preparation: input.preparation,
+			estimatedRequestTokens: estimate,
+			produce: async (signal) => {
+				const checkpoint = await buildCheckpoint(summaryDeps(input.ctx), {
+					prefix,
+					preparation: input.preparation,
+					model: choice.model,
+					thinkingLevel: choice.thinkingLevel,
+					signal,
+					maxSummaryTokens: config.summariser.maxSummaryTokens,
+					toolChoiceNone: config.summariser.toolChoiceNone,
+				});
+				return {
+					summary: checkpoint.summary,
+					usage: checkpoint.usageTotals,
+					rawUsage: checkpoint.usage,
+					fileOps: checkpoint.details,
+					calls: checkpoint.calls.length,
+					durationMs: Date.now() - startedAt,
+				};
+			},
+		});
+	};
+
+	/** Effective trigger, lowered when a configured aux window cannot hold the live prefix. */
+	const triggerWindowCap = (
+		model: ExtensionContext["model"],
+		ctx?: ExtensionContext,
+	): WindowCap | null => {
+		const aux = config.summariser.aux;
+		if (!ctx || config.summariser.mode !== "aux" || !aux || !model) return null;
+		const auxModel = ctx.modelRegistry.find(aux.provider, aux.model);
+		return capThresholdForWindow({
+			configured: effectiveThreshold(config, model),
+			laneWindow: model.contextWindow,
+			summariserWindow: auxModel?.contextWindow ?? 0,
+			headroomTokens: config.summariser.windowHeadroomTokens,
+			minThreshold: MIN_THRESHOLD,
+		});
+	};
+
+	// -----------------------------------------------------------------------
 	// Phase 2: batched tool-result masking
 	//
 	// Every entry point below is a BOUNDARY the caller reached for another reason
@@ -827,9 +1169,11 @@ export default function (pi: ExtensionAPI) {
 			return undefined;
 		}
 		const drafts = maskDraftsAfter(candidate.plan, entries, preparation.firstKeptEntryId);
-		const summariserMessages = masking.maskSummariserInput
-			? applyPlanToMessages(preparation.messagesToSummarize as never, candidate.plan)
-			: preparation.messagesToSummarize;
+		// Phase 3 NOTE: the cache-identical summary call reads the LIVE prefix unchanged.
+		// Rewriting the summariser input would move that prefix and destroy the cache read
+		// that makes the call affordable, so `maskSummariserInput` cannot apply on this
+		// path. Kept-entry drafts still apply; the ledger records 0 summariser edits.
+		const summariserMessages = preparation.messagesToSummarize;
 		// `edits` counts DRAFTS EMITTED, not plan edits: a mask whose target the compaction
 		// summarises away never reaches the model, so it is not a prefix move and must not
 		// be recorded as one. Only drafts that survive the cut are context edits.
@@ -839,7 +1183,7 @@ export default function (pi: ExtensionAPI) {
 			turnIndex: candidate.turnIndex,
 			reclaimedTokens: candidate.plan.reclaimedTokens,
 			edits: drafts.length,
-			summariserEdits: masking.maskSummariserInput ? candidate.plan.edits.length : 0,
+			summariserEdits: 0,
 			withCompaction: true,
 		});
 		lastPrefixMove = { turnIndex: candidate.turnIndex, boundary: "turn_end", withCompaction: true };
@@ -849,7 +1193,10 @@ export default function (pi: ExtensionAPI) {
 		};
 	};
 
-	const thresholdFor = (model: ExtensionContext["model"]): number => effectiveThreshold(config, model);
+	const thresholdFor = (model: ExtensionContext["model"], ctx?: ExtensionContext): number => {
+		const cap = triggerWindowCap(model, ctx);
+		return cap ? cap.threshold : effectiveThreshold(config, model);
+	};
 
 	const rememberManaged = (key: string, reserveTokens: number): void => {
 		config.alignedReserveTokens = { ...config.alignedReserveTokens, [key]: reserveTokens };
@@ -976,7 +1323,7 @@ export default function (pi: ExtensionAPI) {
 				: owned
 					? "set by pi-auto-compact"
 					: "your settings";
-		return `Pi built-in compaction triggers at ${piTriggerPercent(compaction, key, contextWindow).toFixed(0)}% (reserveTokens ${piReserveTokens(compaction, key)}, ${origin}); extension threshold ${thresholdFor(ctx.model)}%`;
+		return `Pi built-in compaction triggers at ${piTriggerPercent(compaction, key, contextWindow).toFixed(0)}% (reserveTokens ${piReserveTokens(compaction, key)}, ${origin}); extension threshold ${thresholdFor(ctx.model, ctx)}%`;
 	};
 
 	/**
@@ -1010,6 +1357,7 @@ export default function (pi: ExtensionAPI) {
 		});
 
 	pi.on("session_start", (_event, ctx) => {
+		prepareAhead.resetSession();
 		sessionGeneration++;
 		lastStatus = undefined;
 		setStatus(ctx, undefined);
@@ -1017,6 +1365,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", () => {
+		prepareAhead.destroy();
 		sessionGeneration++;
 	});
 
@@ -1094,7 +1443,7 @@ export default function (pi: ExtensionAPI) {
 						const result = syncPiThreshold(ctx.model);
 						ctx.ui.notify(
 							result === "aligned"
-								? `Pi's built-in compaction now follows ${thresholdFor(ctx.model)}% for ${modelKey(ctx.model) ?? "the current model"} — run /reload to apply`
+								? `Pi's built-in compaction now follows ${thresholdFor(ctx.model, ctx)}% for ${modelKey(ctx.model) ?? "the current model"} — run /reload to apply`
 								: result === "owned-by-user"
 									? "Pi already has a compaction budget for this model; leaving it alone"
 									: "Pi's built-in compaction follows the threshold (nothing to write)",
@@ -1111,7 +1460,7 @@ export default function (pi: ExtensionAPI) {
 
 			if (!head) {
 				const lines = [
-					`Auto-compaction threshold: ${thresholdFor(ctx.model)}% for ${modelKey(ctx.model) ?? "current model"} (before prompts & after tool batches)`,
+					`Auto-compaction threshold: ${thresholdFor(ctx.model, ctx)}% for ${modelKey(ctx.model) ?? "current model"} (before prompts & after tool batches)`,
 					`Global fallback: ${config.threshold}%`,
 					`Configured model rules: ${Object.keys(config.modelThresholds).length}`,
 					describePiTrigger(ctx) ?? "Pi built-in compaction: model context window unknown",
@@ -1186,12 +1535,8 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		const percent = (usage.tokens / usage.contextWindow) * 100;
-		const threshold = thresholdFor(ctx.model);
-		if (percent < threshold) {
-			setStatusOnce(ctx, undefined);
-			return;
-		}
-
+		const threshold = thresholdFor(ctx.model, ctx);
+		const liveMessages = liveRequestMessages(event);
 		const outcome = event.outcome ?? "completed";
 		const willContinue =
 			(event.toolResults?.length ?? 0) > 0 ||
@@ -1200,6 +1545,56 @@ export default function (pi: ExtensionAPI) {
 		const alreadyCompacting =
 			Array.isArray(event.entries) &&
 			event.entries.some((entry) => entry.type === "compaction");
+
+		if (percent < threshold) {
+			// ---- Phase 3: prepare the NEXT summary inside the margin below the trigger ----
+			// This is a read-only boundary: the candidate is produced from a COPY of the
+			// request and nothing is written to the session or the live prefix. At the
+			// trigger it is spliced only if every validity check still passes.
+			const margin = Math.max(0, config.prepareAhead.marginPercent);
+			if (
+				config.prepareAhead.enabled &&
+				margin > 0 &&
+				willContinue &&
+				outcome === "completed" &&
+				!alreadyCompacting &&
+				ctx.model &&
+				event.context?.contextEntries &&
+				liveMessages &&
+				percent >= threshold - margin
+			) {
+				const key = modelKey(ctx.model) ?? "";
+				const compaction = readPiCompaction(pi);
+				const isPersistedEntry = (id: string) => ctx.sessionManager.getEntry(id) !== undefined;
+				const preparation = prepareBoundaryCompaction(
+					event.context.contextEntries,
+					{
+						enabled: true,
+						reserveTokens: piReserveTokens(compaction, key),
+						keepRecentTokens: piKeepRecentTokens(compaction, key),
+					},
+					usage.tokens,
+					isPersistedEntry,
+				);
+				if (preparation) {
+					await startPreparedCandidate({
+						ctx,
+						liveMessages: liveMessages,
+						entries: event.context.contextEntries,
+						preparation,
+						turnIndex: event.turnIndex,
+						percent,
+						threshold,
+						willContinue,
+						completed: true,
+						alreadyCompacting: false,
+					});
+				}
+			}
+			setStatusOnce(ctx, config.prepareAhead.enabled ? prepareAhead.describe() : undefined);
+			return;
+		}
+
 		if (alreadyCompacting) {
 			setStatusOnce(ctx, undefined);
 			return;
@@ -1221,6 +1616,56 @@ export default function (pi: ExtensionAPI) {
 			: undefined;
 		const triggerTokens = usage.contextWindow * (threshold / 100);
 
+		// ---- Phase 3: decide a prepared candidate BEFORE any other boundary action ----
+		// One pure computation, reused by the mask and summary paths below. A candidate
+		// is spliced only here, at a real compaction boundary, never from the margin hook.
+		const preparation = prepareBoundaryCompaction(
+			event.context.contextEntries,
+			{
+				enabled: true,
+				reserveTokens: piReserveTokens(compaction, key),
+				keepRecentTokens: piKeepRecentTokens(compaction, key),
+			},
+			usage.tokens,
+			isPersistedEntry,
+		);
+		const spliced =
+			config.prepareAhead.enabled && preparation && liveMessages
+				? await takePreparedCandidate(ctx, liveMessages, event.context.contextEntries)
+				: undefined;
+		if (spliced) {
+			const base: CompactedCheckpoint = {
+				summary: spliced.summary,
+				firstKeptEntryId: spliced.firstKeptEntryId,
+				tokensBefore: spliced.tokensBefore,
+				usage: spliced.rawUsage as CompactedCheckpoint["usage"],
+				details: spliced.fileOps,
+			};
+			const checkpoint = withExactness(base, {
+				messages: spliced.regionMessages,
+				firstKeptEntryId: spliced.firstKeptEntryId,
+				ctx,
+				exactness: config.exactness,
+			});
+			setStatusOnce(
+				ctx,
+				`prepared summary spliced · ${spliced.durationMs}ms early · context ${percent.toFixed(0)}%`,
+				"info",
+			);
+			return {
+				entries: [
+					...(event.entries ?? []),
+					{
+						type: "compaction" as const,
+						summary: checkpoint.summary,
+						firstKeptEntryId: checkpoint.firstKeptEntryId,
+						details: checkpoint.details,
+						usage: checkpoint.usage,
+					},
+				],
+			};
+		}
+
 		// ---- Phase 2: mask first, summarise only if still over the trigger ----
 		// This is a BOUNDARY, not a per-turn hook: this block runs only when the context
 		// is ALREADY over the caller's compaction trigger and the run will continue. A
@@ -1240,16 +1685,6 @@ export default function (pi: ExtensionAPI) {
 			}
 		}
 
-		const preparation = prepareBoundaryCompaction(
-			event.context.contextEntries,
-			{
-				enabled: true,
-				reserveTokens: piReserveTokens(compaction, key),
-				keepRecentTokens: piKeepRecentTokens(compaction, key),
-			},
-			usage.tokens,
-			isPersistedEntry,
-		);
 		if (!preparation) {
 			setStatusOnce(
 				ctx,
@@ -1277,23 +1712,30 @@ export default function (pi: ExtensionAPI) {
 			"warning",
 		);
 		try {
-			const result = await compact(
-				effectivePreparation,
-				ctx.model,
-				undefined,
-				undefined,
-				undefined,
-				signal,
-				ctx.thinkingLevel,
-				(model, context, options) =>
-					ctx.modelRegistry.streamSimple(
-						model,
-						context,
-						options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
-					),
-				undefined,
-				readPiRetryPolicy(pi),
-			);
+			const result = liveMessages
+				? await summariseNow(
+						ctx,
+						effectivePreparation as CheckpointPreparation,
+						liveMessages,
+						signal,
+					)
+				: await compact(
+						effectivePreparation,
+						ctx.model,
+						undefined,
+						undefined,
+						undefined,
+						signal,
+						ctx.thinkingLevel,
+						(model, context, options) =>
+							ctx.modelRegistry.streamSimple(
+								model,
+								context,
+								options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
+							),
+						undefined,
+						readPiRetryPolicy(pi),
+					);
 			if (gen !== sessionGeneration || signal?.aborted) {
 				return;
 			}
@@ -1345,23 +1787,37 @@ export default function (pi: ExtensionAPI) {
 		const preparation = event.preparation as CompactionPreparation | undefined;
 		if (!preparation || preparation.messagesToSummarize.length === 0) return;
 		try {
-			const result = await compact(
-				preparation,
-				ctx.model,
-				undefined,
-				undefined,
-				event.customInstructions,
-				event.signal,
-				ctx.thinkingLevel,
-				(model, context, options) =>
-					ctx.modelRegistry.streamSimple(
-						model,
-						context,
-						options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
-					),
-				undefined,
-				readPiRetryPolicy(pi),
-			);
+			// Pi's own trigger paths use the same cache-identical request shape when the
+			// projected request is available: the summary reads the prefix the lane already
+			// sent instead of a freshly serialised transcript. If the projection is not
+			// exposed, Pi's own compact() remains the fallback (declared, not silent).
+			const projection = ctx.sessionManager?.buildSessionProjection?.();
+			const liveMessages = projection ? convertToLlm(projection.messages) : null;
+			const result = liveMessages
+				? await summariseNow(
+						ctx,
+						preparation as CheckpointPreparation,
+						liveMessages,
+						event.signal,
+						event.customInstructions,
+					)
+				: await compact(
+						preparation,
+						ctx.model,
+						undefined,
+						undefined,
+						event.customInstructions,
+						event.signal,
+						ctx.thinkingLevel,
+						(model, context, options) =>
+							ctx.modelRegistry.streamSimple(
+								model,
+								context,
+								options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
+							),
+						undefined,
+						readPiRetryPolicy(pi),
+					);
 			const checkpoint = withExactness(result, {
 				messages: preparation.messagesToSummarize,
 				firstKeptEntryId: result.firstKeptEntryId,
@@ -1424,7 +1880,7 @@ export default function (pi: ExtensionAPI) {
 		if (!masking.enabled) return;
 		const usage = getValidUsage(ctx);
 		if (!usage) return;
-		const threshold = thresholdFor(ctx.model);
+		const threshold = thresholdFor(ctx.model, ctx);
 		const triggerTokens = usage.contextWindow * (threshold / 100);
 		if (usage.tokens < triggerTokens) return;
 		const projection = ctx.sessionManager?.buildSessionProjection?.();
@@ -1457,7 +1913,7 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		const percent = (usage.tokens / usage.contextWindow) * 100;
-		const threshold = thresholdFor(ctx.model);
+		const threshold = thresholdFor(ctx.model, ctx);
 		if (percent < threshold) {
 			setStatusOnce(ctx, undefined);
 			return;
@@ -1522,6 +1978,50 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
+	// Phase 3 diagnostics: the summariser identity, the effective trigger (including the
+	// aux-window cap), and the measured prepare-ahead budget. Counters are this session;
+	// the JSONL ledger is the durable number.
+	pi.registerCommand("compact-summary", {
+		description:
+			"Show the cache-identical summariser and prepare-ahead state (usage: /compact-summary | on|off | reset)",
+		handler: async (args, ctx) => {
+			config = loadConfig(config);
+			const tokens = args.trim().split(/\s+/).filter((token) => token.length > 0);
+			const head = tokens[0]?.toLowerCase();
+			if (head === "on" || head === "off") {
+				config.prepareAhead = { ...config.prepareAhead, enabled: head === "on" };
+				writeConfig({ prepareAhead: config.prepareAhead });
+				config = loadConfig(config);
+				ctx.ui.notify(`Prepare-ahead ${head === "on" ? "enabled" : "disabled"}`, "info");
+				return;
+			}
+			if (head === "reset") {
+				config.summariser = { ...DEFAULT_SUMMARISER_CONFIG };
+				config.prepareAhead = { ...DEFAULT_PREPARE_AHEAD_CONFIG };
+				writeConfig({ summariser: config.summariser, prepareAhead: config.prepareAhead });
+				config = loadConfig(config);
+				ctx.ui.notify("Summariser and prepare-ahead config reset to defaults", "info");
+				return;
+			}
+			const cap = triggerWindowCap(ctx.model, ctx);
+			const stats = prepareAhead.stats();
+			const aux = config.summariser.aux;
+			const lines = [
+				`summariser ${config.summariser.mode}${aux ? ` → ${aux.provider}/${aux.model}${aux.reasoning ? ` @ ${aux.reasoning}` : ""}` : ""} · prompt ${SUMMARY_PROMPT_VERSION} · maxSummaryTokens ${config.summariser.maxSummaryTokens} · toolChoiceNone ${config.summariser.toolChoiceNone ? "on" : "off"}`,
+				cap
+					? `aux window: ${cap.reason ?? "fits"}${cap.capped ? ` → live trigger ${cap.threshold}%` : ""}${cap.auxUsable ? "" : " (lane fallback)"}`
+					: "aux window: not configured",
+				`prepare-ahead ${config.prepareAhead.enabled ? "ON" : "off"} · margin ${config.prepareAhead.marginPercent}% · budget ${config.prepareAhead.maxDiscarded} discarded`,
+				`${stats.prepared} prepared · ${stats.spliced} spliced · ${stats.discarded} discarded · ${stats.failed} failed · in flight ${stats.inFlight ? "yes" : "no"}${stats.budgetExhausted ? " · BUDGET EXHAUSTED" : ""}`,
+				stats.discarded > 0
+					? `discarded cost $${stats.discardedCostUsd.toFixed(6)} of $${stats.preparedCostUsd.toFixed(6)} prepared (${((stats.wastedFraction ?? 0) * 100).toFixed(1)}%) · tokens ${stats.discardedInputTokens + stats.discardedCachedTokens + stats.discardedOutputTokens} · reasons ${Object.entries(stats.discardedByReason).map(([reason, count]) => `${reason}=${count}`).join(",")}`
+					: "discarded cost: none yet (population 0; not a zero saving)",
+				`ledger ${PREPARE_LEDGER_FILE}`,
+			];
+			ctx.ui.notify(lines.join("\n"), "info");
+		},
+	});
+
 	// Preflight: when the agent is idle and the projected context (current usage plus
 	// the new prompt) crosses the threshold, compact once before the prompt is sent.
 	// The prompt itself keeps flowing through Pi's normal path (no re-injection), and
@@ -1543,7 +2043,7 @@ export default function (pi: ExtensionAPI) {
 		const projected =
 			usage.tokens +
 			estimateTokens({ role: "user", content, timestamp: Date.now() });
-		const threshold = thresholdFor(ctx.model);
+		const threshold = thresholdFor(ctx.model, ctx);
 		if (projected < usage.contextWindow * (threshold / 100))
 			return { action: "continue" };
 

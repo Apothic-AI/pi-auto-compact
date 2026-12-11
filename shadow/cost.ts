@@ -10,12 +10,15 @@
  * Nothing here is a price guess: with no price sheet every money field is null
  * and the report says so.
  */
+import { readFileSync } from "node:fs";
 import type { CostMetric, UsageSample } from "./types.ts";
 
 export interface Prices {
 	/** USD per 1M tokens. */
 	input: number;
 	cached_input: number;
+	/** USD per 1M cache-weight tokens; omit for sheets that do not price cache writes. */
+	cache_write_input?: number;
 	output: number;
 	source: string;
 }
@@ -26,6 +29,40 @@ export interface CostInput {
 	summaryTokens: number | null;
 	usage: UsageSample | null;
 	prices: Prices | null;
+}
+
+/** Load a price sheet from disk. Throws when a required rate is missing or non-numeric, so a measurement never silently prices at zero. */
+export function loadPrices(path: string): Prices {
+	const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<Prices>;
+	for (const key of ["input", "cached_input", "output"] as const) {
+		const value = raw[key];
+		if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+			throw new Error(`prices file must carry a non-negative numeric ${key}: ${path}`);
+		}
+	}
+	if (raw.cache_write_input !== undefined && (typeof raw.cache_write_input !== "number" || !Number.isFinite(raw.cache_write_input) || raw.cache_write_input < 0)) {
+		throw new Error(`prices file cache_write_input must be non-negative when present: ${path}`);
+	}
+	return {
+		input: raw.input!,
+		cached_input: raw.cached_input!,
+		...(raw.cache_write_input !== undefined ? { cache_write_input: raw.cache_write_input } : {}),
+		output: raw.output!,
+		source: raw.source ?? path,
+	};
+}
+
+/** Sheet-priced cost for one usage sample, in USD. Cache writes price at cache_write_input when the sheet carries one, else 0 (the recorded measurement prefixes write no cache). */
+export function sheetCostUsd(
+	usage: { input: number; cacheRead: number; cacheWrite: number; output: number },
+	prices: Prices,
+): number {
+	return (
+		usage.input * prices.input +
+		usage.cacheRead * prices.cached_input +
+		usage.cacheWrite * (prices.cache_write_input ?? 0) +
+		usage.output * prices.output
+	) / 1_000_000;
 }
 
 export function summarisationCacheHit(usage: UsageSample | null): number | null {
@@ -42,10 +79,7 @@ export function computeCost(input: CostInput): CostMetric {
 	let amortisationTurns: number | null = null;
 
 	if (prices && usage) {
-		const uncachedInput = usage.input;
-		const cachedInput = usage.cacheRead;
-		summarisationCost =
-			(uncachedInput * prices.input + cachedInput * prices.cached_input + usage.output * prices.output) / 1_000_000;
+		summarisationCost = sheetCostUsd(usage, prices);
 	}
 	if (prices && tokensAfter !== null) {
 		// The rebuilt prefix is not in the provider's cache, so its first send pays

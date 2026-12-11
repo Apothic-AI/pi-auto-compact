@@ -1051,6 +1051,26 @@ test("/compact-threshold getArgumentCompletions filters subcommands", () => {
 	assert.equal(cmd.getArgumentCompletions!("unknown"), null);
 });
 
+test("/compact-summary reports the cache-identical summariser and the prepare-ahead budget", async () => {
+	writeConfig({ threshold: 78 });
+	try {
+		const pi = install(makePi());
+		const h = makeCtx({ usage: { tokens: 800_000, contextWindow: 1_000_000 } });
+		await pi.command("compact-summary").handler("", h.ctx);
+		assert.match(h.notifies.at(-1)!.text, /summariser lane/);
+		assert.match(h.notifies.at(-1)!.text, /prompt pi-auto-compact\/cache-identical\/v1/);
+		assert.match(h.notifies.at(-1)!.text, /prepare-ahead off/);
+		assert.match(h.notifies.at(-1)!.text, /discarded cost: none yet/);
+
+		await pi.command("compact-summary").handler("on", h.ctx);
+		assert.match(h.notifies.at(-1)!.text, /Prepare-ahead enabled/);
+		const config = JSON.parse(readFileSync(CONFIG_FILE, "utf8"));
+		assert.equal(config.prepareAhead.enabled, true);
+	} finally {
+		writeConfig({ threshold: 78 });
+	}
+});
+
 test("turn_end ignores stale ctx.signal getter after session switch during compaction", async () => {
 	writeConfig({ threshold: 78 });
 	writePiSettings({ compaction: { keepRecentTokens: 1_000 } });

@@ -252,7 +252,13 @@ function loadPrices(path: string | null): Prices | null {
 	if (typeof raw.input !== "number" || typeof raw.output !== "number" || typeof raw.cached_input !== "number") {
 		throw new Error(`prices file must carry numeric input, cached_input and output: ${path}`);
 	}
-	return { input: raw.input, cached_input: raw.cached_input, output: raw.output, source: raw.source ?? path };
+	return {
+		input: raw.input,
+		cached_input: raw.cached_input,
+		...(typeof raw.cache_write_input === "number" ? { cache_write_input: raw.cache_write_input } : {}),
+		output: raw.output,
+		source: raw.source ?? path,
+	};
 }
 
 function usageSample(usage: { input: number; output: number; cacheRead?: number; cacheWrite?: number; totalTokens?: number } | undefined): UsageSample | null {

@@ -22,6 +22,7 @@
   "files": [
     "extensions",
     "exactness",
+    "curator",
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
@@ -40,9 +41,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/smoke.ts test/integration.ts test/shadow-anchors.ts test/shadow-constraints.ts test/shadow-supersession.ts test/shadow-score.ts test/shadow-apply-nothing.ts test/exactness-anchors.ts test/exactness-ledger.ts test/exactness-supersede.ts test/exactness-checkpoint.ts test/masking.ts test/masking-boundary.ts",
+    "test": "node --test test/smoke.ts test/integration.ts test/shadow-anchors.ts test/shadow-constraints.ts test/shadow-supersession.ts test/shadow-score.ts test/shadow-apply-nothing.ts test/exactness-anchors.ts test/exactness-ledger.ts test/exactness-supersede.ts test/exactness-checkpoint.ts test/masking.ts test/masking-boundary.ts test/curator-request.ts test/curator-validity.ts test/curator-budget.ts test/curator-checkpoint.ts",
     "shadow:dry": "node shadow/run.ts --dry-run",
-    "shadow:baseline": "node shadow/run.ts"
+    "shadow:baseline": "node shadow/run.ts",
+    "measure:summariser": "node shadow/measure-summariser.ts"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.6.0",

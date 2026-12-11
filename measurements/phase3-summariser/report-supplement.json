@@ -1,0 +1,305 @@
+{
+  "schema": 1,
+  "harness": {
+    "name": "phase3-summariser-identity",
+    "version": "0.1.0"
+  },
+  "generated_utc": "2026-12-11T05:58:27.350Z",
+  "config": {
+    "lane": {
+      "provider": "muse-code",
+      "model": "muse-ember-1.1",
+      "thinking": "high"
+    },
+    "aux": {
+      "provider": "relayfast",
+      "model": "gpt-6-luna",
+      "thinking": "low"
+    },
+    "prompt_version": "pi-auto-compact/cache-identical/v1",
+    "request_shape": "live prefix unchanged + one appended instruction; tools present, execution denied",
+    "transcripts_requested": 3,
+    "keep_recent_tokens": 20000,
+    "reserve_tokens": 0,
+    "max_region_tokens": 40000,
+    "continuation_probes_per_transcript": 3,
+    "max_summary_tokens": 16384,
+    "lane_tool_choice_none": false,
+    "aux_tool_choice_none": true,
+    "lane_prices": "models.json muse-code/muse-ember-1.1 cost (USD per 1M tokens), verified against live probe usage.cost on 2026-12-11T05:44Z (session model muse-code/muse-ember-1.1)",
+    "aux_prices": "subrouterctl -o json model pricing, row gpt-6-luna, TokenX provider_prices (USD-normalised sheet values), fetched 2026-12-11T05:44Z"
+  },
+  "decision": {
+    "rule": "Adopt the CHEAPEST configuration whose exact-recall, constraint-survival and paired-continuation scores are not worse than the best by more than measurement noise.",
+    "noise": {
+      "exact_recall_absolute": 0.05,
+      "constraint_survival_absolute": 0.05,
+      "continuation_probes_absolute": 1
+    },
+    "pre_registered_population": "transcripts with a Pi-computable cut point and a region under --max-region-tokens; probes are the paired-continuation population",
+    "best": {
+      "exact": 0.8153846153846154,
+      "constraint": 0.8,
+      "continuation": 1
+    },
+    "within_noise": {
+      "A_lane": false,
+      "B_aux": false,
+      "C_deterministic_first": true
+    },
+    "chosen": "C_deterministic_first",
+    "chosen_reason": "C_deterministic_first is the cheapest configuration within noise of the best on all three metrics."
+  },
+  "aggregates": {
+    "A_lane": {
+      "arm": "A_lane",
+      "exactPopulation": 195,
+      "exactPresent": 83,
+      "exactRecall": 0.4256410256410256,
+      "constraintPopulation": 60,
+      "constraintSurvived": 30,
+      "constraintSurvival": 0.5,
+      "probes": 9,
+      "compactedCorrect": 6,
+      "compactedRate": 0.6666666666666666,
+      "fullCorrect": 8,
+      "fullRate": 0.8888888888888888,
+      "summaryCostUsd": 0.024998470000000002,
+      "summaryCostSource": "catalog",
+      "summaryInputTokens": 274806,
+      "summaryCachedTokens": 0,
+      "summaryOutputTokens": 16463,
+      "summaryTokensTotal": 291269,
+      "cacheHitRate": 0,
+      "continuationCostUsd": 0.0120792
+    },
+    "B_aux": {
+      "arm": "B_aux",
+      "exactPopulation": 195,
+      "exactPresent": 43,
+      "exactRecall": 0.2205128205128205,
+      "constraintPopulation": 60,
+      "constraintSurvived": 9,
+      "constraintSurvival": 0.15,
+      "probes": 9,
+      "compactedCorrect": 6,
+      "compactedRate": 0.6666666666666666,
+      "fullCorrect": 8,
+      "fullRate": 0.8888888888888888,
+      "summaryCostUsd": 0.0009953895,
+      "summaryCostSource": "sheet",
+      "summaryInputTokens": 78462,
+      "summaryCachedTokens": 191616,
+      "summaryOutputTokens": 7019,
+      "summaryTokensTotal": 277097,
+      "cacheHitRate": 0.7094839268655722,
+      "continuationCostUsd": 0.01254911
+    },
+    "C_deterministic_first": {
+      "arm": "C_deterministic_first",
+      "exactPopulation": 195,
+      "exactPresent": 159,
+      "exactRecall": 0.8153846153846154,
+      "constraintPopulation": 60,
+      "constraintSurvived": 48,
+      "constraintSurvival": 0.8,
+      "probes": 6,
+      "compactedCorrect": 6,
+      "compactedRate": 1,
+      "fullCorrect": 6,
+      "fullRate": 1,
+      "summaryCostUsd": 0.024998470000000002,
+      "summaryCostSource": "catalog",
+      "summaryInputTokens": 274806,
+      "summaryCachedTokens": 0,
+      "summaryOutputTokens": 16463,
+      "summaryTokensTotal": 291269,
+      "cacheHitRate": 0,
+      "continuationCostUsd": 0.015309650000000001
+    }
+  },
+  "transcripts": [
+    {
+      "path": "/home/bitnom/.pi/agent/sessions/--home-bitnom-Code-open-surrealdb-ds--/2026-10-24T21-13-30-449Z_01a16fc2-f650-73c8-9226-ce4879a22c47.jsonl",
+      "sha256_before": "5e170787d8a4c1fa719d45e88ac271b40a4f7f3c6f47de7cd6569e49a11f1443",
+      "region_chars": 127314,
+      "region_tokens_est": 31829,
+      "probes": 3,
+      "anchors": 60,
+      "constraints": 25,
+      "previous_summary": true,
+      "appendix_chars": 32422,
+      "arms": {
+        "A_lane": {
+          "exact_recall": 0.5,
+          "exact_population": 60,
+          "constraint_survival": 0.44,
+          "constraint_population": 25,
+          "continuation_compacted": 0.6666666666666666,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 17198,
+          "summary_cost_usd": 0.00784728,
+          "summary_cost_source": "catalog",
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0.0037583700000000005,
+          "error": null
+        },
+        "B_aux": {
+          "exact_recall": 0.16666666666666666,
+          "exact_population": 60,
+          "constraint_survival": 0.08,
+          "constraint_population": 25,
+          "continuation_compacted": 0.6666666666666666,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 8542,
+          "summary_cost_usd": 0.00015422399999999998,
+          "summary_cost_source": "sheet",
+          "summary_cache_hit": 0.9996319470003681,
+          "continuation_cost_usd": 0.0035648200000000002,
+          "error": null
+        },
+        "C_deterministic_first": {
+          "exact_recall": 0.8,
+          "exact_population": 60,
+          "constraint_survival": 0.76,
+          "constraint_population": 25,
+          "continuation_compacted": 1,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 49622,
+          "summary_cost_usd": 0.00784728,
+          "summary_cost_source": "catalog",
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0.004294010000000001,
+          "error": null
+        }
+      }
+    },
+    {
+      "path": "/home/bitnom/.pi/agent/sessions/--home-bitnom-Code-solid-lynx--/2026-10-25T00-40-52-794Z_01a17080-d139-75d6-959e-6e9e51e34b04.jsonl",
+      "sha256_before": "2bf36baf903536d34e55616db78d967b2ad12e023c73c16729546b1793b5aefe",
+      "region_chars": 154538,
+      "region_tokens_est": 38635,
+      "probes": 3,
+      "anchors": 82,
+      "constraints": 25,
+      "previous_summary": true,
+      "appendix_chars": 30767,
+      "arms": {
+        "A_lane": {
+          "exact_recall": 0.5,
+          "exact_population": 82,
+          "constraint_survival": 0.52,
+          "constraint_population": 25,
+          "continuation_compacted": 1,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 15731,
+          "summary_cost_usd": 0.00921809,
+          "summary_cost_source": "catalog",
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0.00412398,
+          "error": null
+        },
+        "B_aux": {
+          "exact_recall": 0.2804878048780488,
+          "exact_population": 82,
+          "constraint_survival": 0.16,
+          "constraint_population": 25,
+          "continuation_compacted": 1,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 8824,
+          "summary_cost_usd": 0.0001745655,
+          "summary_cost_source": "sheet",
+          "summary_cache_hit": 0.9995226912576131,
+          "continuation_cost_usd": 0.00411383,
+          "error": null
+        },
+        "C_deterministic_first": {
+          "exact_recall": 0.8414634146341463,
+          "exact_population": 82,
+          "constraint_survival": 0.76,
+          "constraint_population": 25,
+          "continuation_compacted": 1,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 46500,
+          "summary_cost_usd": 0.00921809,
+          "summary_cost_source": "catalog",
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0.0022825099999999997,
+          "error": null
+        }
+      }
+    },
+    {
+      "path": "/home/bitnom/.pi/agent/sessions/--home-bitnom-Documents-Fleet--/2026-11-01T07-01-38-254Z_01a195e9-ed4c-7703-b991-fb995e7cd40d.jsonl",
+      "sha256_before": "9a6f206bc90e3a5da0e18ed242074e8cb5ba09bb9465ec08eefdd4f5647c30d3",
+      "region_chars": 143747,
+      "region_tokens_est": 35937,
+      "probes": 3,
+      "anchors": 53,
+      "constraints": 10,
+      "previous_summary": true,
+      "appendix_chars": 37395,
+      "arms": {
+        "A_lane": {
+          "exact_recall": 0.22641509433962265,
+          "exact_population": 53,
+          "constraint_survival": 0.6,
+          "constraint_population": 10,
+          "continuation_compacted": 0.3333333333333333,
+          "continuation_full": 0.6666666666666666,
+          "continuation_probes": 3,
+          "summary_chars": 19459,
+          "summary_cost_usd": 0.0079331,
+          "summary_cost_source": "catalog",
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0.00419685,
+          "error": null
+        },
+        "B_aux": {
+          "exact_recall": 0.18867924528301888,
+          "exact_population": 53,
+          "constraint_survival": 0.3,
+          "constraint_population": 10,
+          "continuation_compacted": 0.3333333333333333,
+          "continuation_full": 0.6666666666666666,
+          "continuation_probes": 3,
+          "summary_chars": 8245,
+          "summary_cost_usd": 0.0006666,
+          "summary_cost_source": "sheet",
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0.00487046,
+          "error": null
+        },
+        "C_deterministic_first": {
+          "exact_recall": 0.7924528301886793,
+          "exact_population": 53,
+          "constraint_survival": 1,
+          "constraint_population": 10,
+          "continuation_compacted": null,
+          "continuation_full": null,
+          "continuation_probes": 0,
+          "summary_chars": 56856,
+          "summary_cost_usd": 0.0079331,
+          "summary_cost_source": "catalog",
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0.00873313,
+          "error": "compacted arm got no usable reply from any hop: compacted arm muse-code/muse-ember-1.1 attempt 1: empty response; compacted arm muse-code/muse-ember-1.1 attempt 2: empty response"
+        }
+      }
+    }
+  ],
+  "skipped": [],
+  "limitations": [
+    "Recorded transcripts contain no system prompt or tool schema; the summary call here uses the recorded message prefix. Cache-hit numbers are therefore about the recorded prefix, not a live lane request.",
+    "Continuation is agent-judged exact match on planted anchor questions, with the lane model as the answering model for every arm; it measures checkpoint state-value, not full lane behaviour.",
+    "N is small and stated in transcripts/probes; differences within the noise thresholds are not evidence of a better configuration.",
+    "C shares A's summary call; the appendix is deterministic and adds zero provider cost. Its exact-recall advantage is therefore a property of the deterministic layer, not of a stronger model.",
+    "Cost is provider-reported when usage.cost.total is positive; a zero-reporting provider is priced from the supplied sheet and labelled costSource sheet, and ranking uses that estimate. NOT PRICED / costSource none means no provider cost and no sheet were available, never that the calls were free. Recorded-prefix cache hits vary by transcript and are not the live production cache-identical shape."
+  ]
+}

@@ -193,6 +193,104 @@ preserved by construction — a mask replaces an entry's content and never omits
 and proven by `validatePairing()` on the exact message list the provider receives.
 `minTurnsBetweenBatches` prevents the per-turn shape; `detectPerTurnFiring()` detects it if
 prevention is ever lost.
+## Cache-identical summaries (Phase 3)
+
+Summarising used to build a fresh standalone request: a serialised transcript, a
+separate summarisation system prompt, and `cacheRetention: "none"`. That is a
+different prompt prefix, so the provider charged full price for the whole history
+every time. Phase 3 sends the **unchanged live request** — the same system message,
+the same tool declarations, the same history — with one appended user instruction:
+
+```text
+<the live request, byte for byte>
+<one appended user message: "summarise the conversation above …">
+```
+
+Tools stay PRESENT in the prefix; execution is denied (`toolChoice: "none"` plus a
+response containing a tool call is refused, never turned into a checkpoint). The
+prefix is not serialised, tools are not emptied, and `cacheRetention` is never
+forced to `none` — those are the two shapes that destroy the cache hit.
+
+Evidence, measured rather than assumed:
+
+- the Phase 3 measurement child (`measurements/phase3-deepseek-cache/`) sent this
+  shape to DeepSeek V4.1 Flash: **97.69%** cache hit on the appended-summarise arm
+  against **98.12%** for a repeat continuation on the same prefix;
+- `test/curator-request.ts` pins the structural property: the summary request is the
+  live message list, message for message, plus exactly one appended instruction;
+- `summariser.reasoning` must stay at the lane's own level. The measurement found
+  `reasoning_effort` maps into cache buckets (`low`, `medium|high|xhigh`, `max`): a
+  different level misses the prefix completely.
+
+Limits: Pi's own fallback paths (when a boundary preview does not expose the request)
+use its serialised `compact()` instead, and say so. The exactness appendix still
+applies to every checkpoint.
+
+### Prepared-ahead summaries (opt-in)
+
+Within `prepareAhead.marginPercent` below the trigger, the extension writes the next
+summary in the BACKGROUND from a copy of the live request. The transcript and the
+live cache are untouched. At the trigger the candidate is spliced **only** if every
+validity check passes:
+
+- session generation, model + thinking level, and summarisation prompt version;
+- an auth/pin fingerprint (only its digest is kept; never the key);
+- the exact request prefix is unchanged (append-only growth is allowed — the
+  candidate must remain a strict prefix of the current request);
+- every covered entry still exists, unchanged, before the cut;
+- the cut still lands on a legal compaction point (never a tool result);
+- the candidate is younger than `maxCandidateAgeMs`.
+
+Any failure DISCARDS the candidate with a named reason, counts it against the
+explicit `maxDiscarded` budget, and summarises synchronously. The realised cost is
+durable in `pi-auto-compact-prepare-ledger.jsonl` and shown by `/compact-summary`:
+prepared/spliced/discarded counts, discarded input/cached/output tokens, discarded
+USD when the provider reports it, the wasted fraction, and the discard reasons. A
+zero population is reported as "none yet", never as a zero saving.
+
+```json
+{
+  "summariser": {
+    "mode": "lane",
+    "aux": null,
+    "maxSummaryTokens": 4096,
+    "toolChoiceNone": true,
+    "windowHeadroomTokens": 2048
+  },
+  "prepareAhead": {
+    "enabled": false,
+    "marginPercent": 4,
+    "maxDiscarded": 4,
+    "minTurnsBetweenPrepares": 2,
+    "maxCandidateAgeMs": 3600000,
+    "timeoutMs": 180000
+  }
+}
+```
+
+`summariser.mode: "aux"` uses a separate provider/model/reasoning triple
+(`summariser.aux: { provider, model, reasoning }`). It is config-generic: no model
+name or family is special-cased. The choice between lane and aux is a recorded
+measurement (`measurements/phase3-summariser/`), not a preference; the decision rule
+is "cheapest configuration whose exact-recall, constraint-survival and
+paired-continuation scores are not worse than the best by more than noise". Both
+recorded runs selected deterministic-first: primary exact recall C 66.7% vs lane
+24.2% vs aux 16.4% (constraint population 0/0 — not measured there), and the
+constraint-rich supplement (60 constraints) exact C 81.5% vs lane 42.6% vs aux
+22.1% with constraint survival C 80.0% vs lane 50.0% vs aux 15.0%.
+
+**AUX FEASIBILITY.** If the aux window cannot hold the live prefix, the live trigger
+is lowered to the largest percentage that fits (`windowHeadroomTokens` reserved), or
+the aux is used only for calls that fit. A call that does not fit falls back to the
+lane model and is counted in telemetry. No middle record is ever sampled or dropped;
+coverage is 1 by construction.
+
+**A note on masking.** The cache-identical call reads the live prefix unchanged, so
+Phase 2's `maskSummariserInput` lever does not apply to it: rewriting the summariser
+input would move the prefix and lose the cache hit. Masking of KEPT entries still
+applies. The mask ledger records `summariserEdits: 0` rather than claiming edits the
+summariser never saw.
+
 ## Development
 
 ```bash

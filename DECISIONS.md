@@ -404,3 +404,95 @@ cheaper, not necessarily better). Any model other than the one the baseline ran.
 and the only lever left is summarising more often — which Phase 0 measured as both
 expensive and lossy.
 
+## 2026-12-09 — Phase 3: cache-identical summaries, prepare-ahead, summariser identity (swarm-c6v4.5)
+
+**Problem.** Phase 0 measured the summarisation call as BOTH expensive and lossy: it paid
+full price for the whole history (`cacheRead: 0`) and still recalled 40.0% of exact values.
+The request shape was the reason for the price: Pi serialises a fresh standalone transcript,
+uses a separate summarisation system prompt, and forces `cacheRetention: "none"`. Every
+summarisation is therefore a brand-new prefix, not a cache read of the conversation the
+lane already sent. The Phase 3 measurement child (swarm-c6v4.2) asked whether the UNCHANGED
+request — same system prompt, tool declarations and history — with one appended instruction
+complies and stays cache-identical. Verdict PASS: 97.69% cache hit on the appended-summarise
+arm against 98.12% for a repeat continuation; 0 tool calls across 10 calls; the textual
+denial is not required. It also found that `reasoning_effort` maps into cache buckets, so the
+summary call must run at the lane's own level.
+
+**Change.** `curator/` (request shape, one summarisation call, checkpoint composer,
+validity, prepare-ahead controller) wired into `extensions/auto-compact.ts`.
+
+1. *Request shape.* The summary call sends the live LLM message list UNCHANGED plus exactly
+   one appended instruction. Tools stay present in the prefix; execution is denied
+   (`toolChoice: "none"`, and a response containing a tool call is refused, never
+   checkpointed). `cacheRetention` is never forced to `none`. The live list is taken from
+   the boundary preview (`llmMessages`), falling back to `contextMessages`/Pi's own
+   `compact()` when a preview cannot prove the prefix.
+2. *Prepare-ahead (opt-in).* At `prepareAhead.marginPercent` below the trigger, a background
+   call summarises a COPY of the request. At the boundary it is spliced only when session
+   generation, model + thinking level, prompt version, auth/pin fingerprint, the exact
+   prefix, every covered entry's UID/content digest, the cut's legality and the candidate's
+   age all still hold. Otherwise it is DISCARDED with a named reason, counted against an
+   explicit `maxDiscarded` budget, and a synchronous summary is made. The realised cost is
+   durable in `pi-auto-compact-prepare-ledger.jsonl`; `/compact-summary` prints it.
+3. *Summariser identity.* `summariser.mode: "lane"|"aux"` plus a config-generic
+   `summariser.aux: { provider, model, reasoning }`. No model name or family is special-cased.
+   AUX FEASIBILITY lowers the live trigger when a smaller aux window cannot hold the live
+   prefix (`windowHeadroomTokens` reserved); a call that still does not fit falls back to the
+   lane and is counted. No middle record is sampled or dropped: coverage is 1 by construction.
+4. *Masking interaction.* The cache-identical call reads the live prefix unchanged, so
+   `maskSummariserInput` cannot apply to it: rewriting the summariser input would move the
+   prefix and lose the cache hit. Kept-entry drafts still apply; the mask ledger now records
+   `summariserEdits: 0` rather than claiming edits the summariser never saw.
+5. *Measurement.* `shadow/measure-summariser.ts` compares lane, aux and
+   deterministic-first-with-lane on exact recall, constraint survival and paired
+   continuation, then applies the pre-registered cheapest-within-noise rule.
+   `shadow/measure-prepare-ahead.ts` measures the REAL cost of discarded candidates with
+   real provider calls.
+
+**Why this shape.** The prefix cache is the whole economic argument: at a ~98% cache hit the
+summary reads the history at cache price instead of full price. A serialised transcript and
+empty tools both change the prefix, so both are excluded. Tools present but denied keeps the
+declaration bytes identical while making execution impossible. Prepare-ahead is useful only
+if its candidates are valid at the boundary, so every check is a way to REJECT, and the
+budget is explicit because a prepare-ahead that wastes most candidates is a cost regression
+wearing a latency win.
+
+**Tested against.** `npm run typecheck` clean; **199 pass / 0 fail**. The forced-invalid arms
+in `test/curator-validity.ts` change one field at a time and prove the specific check is the
+discriminator: skipping that check alone makes the same candidate valid, and the controller
+still never splices a stale candidate. `test/curator-budget.ts` pins the accounting: two
+discarded candidates at $0.001 each produce exactly **$0.002** and **2,020** discarded tokens,
+and the explicit budget stops a third prepare. `test/curator-request.ts` pins the structural
+prefix property and rejects tool calls, length stops, errors and empty text.
+
+**Measured numbers.** Primary (`measurements/phase3-summariser/report.json`, 4 transcripts, 165 anchors, 12 paired-continuation probes; lane `subrouter-deepseek-flash/deepseek-v4.1-flash-1017` @ high, aux `subrouter-claude/claude-sonnet-5-5` @ high): exact recall C_deterministic_first **66.7% (110/165)** vs A_lane **24.2% (40/165)** vs B_aux **16.4% (27/165)**; paired continuation B_aux **66.7% (8/12)** vs A_lane **58.3% (7/12)** vs C_deterministic_first **50.0% (6/12)**; constraint population **0/0 in every arm — NOT MEASURED**, not a score. The primary providers reported no billed cost (their catalog rows carry `cost: None`), so those arms are NOT PRICED and that run's ranking fell back to measured summary tokens (A and C tied at 400,163; B 637,020). The harness now sheet-prices unreported usage and labels the source (`billed`/`catalog`/`sheet`/`none`); a zero or `none` means unpriced, never free.
+
+Constraint-rich supplement (`measurements/phase3-summariser/report-supplement.json`, 3 transcripts, 195 anchors, **60 constraints**, 9 probes per arm; lane `muse-code/muse-ember-1.1` @ high, aux `relayfast/gpt-6-luna` @ low — not the primary aux, whose route was dead at supplement time): exact recall C **81.5% (159/195)** vs A **42.6% (83/195)** vs B **22.1% (43/195)**; constraint survival C **80.0% (48/60)** vs A **50.0% (30/60)** vs B **15.0% (9/60)**; paired continuation A **6/9** and B **6/9**, C **6/6** (transcript 3's C compacted arm got no usable reply — `empty response` on both attempts — so it is excluded from the denominator, not scored 0). Summary cost: A and C **$0.024998** (catalog, 291,269 tokens) vs B **$0.000995** (sheet, 277,097 tokens). The pre-registered rule selected C_deterministic_first in both runs.
+
+Discard cost, measured (`measurements/phase3-summariser/prepare-ahead-cost.json`): 3 candidates were deliberately invalidated (model identity changed between prepare and splice), so the 100% discard rate is the construction, not a production rate. Realised discarded cost **$0.01335404** (catalog) over 147,592 tokens (136,797 input / 0 cached / 10,795 output) — about **$0.004451 per discarded candidate**, accounted by the controller against the explicit budget.
+
+**Instrument honesty.** The recorded-transcript measurement sends a recorded prefix, so
+its cache hits are about that prefix, not a live lane request, and they vary by transcript
+(primary transcript 1 hit ~99.97% while the primary B aggregate was 0%). The primary
+providers reported no billed cost, which is why that run's cheapest-within-noise ranking
+fell back to measured summary tokens; the supplement was priced (catalog/sheet, labelled)
+and ranked in USD. The constraint-survival population is zero in the primary set
+(NOT MEASURED there); the constraint-rich supplement supplies that metric rather than
+reporting a 0-of-0 as a score. N is small
+and stated. The appendix reads raw messages while the anchor population is extracted from
+Pi's serialised region, so C can recall values the serialiser truncated; that is the
+deterministic layer's intended advantage, not a scoring artefact.
+
+**Not measured, stated as such.** A live prepare-ahead run inside a real lane (the controller
+is unit-tested and its cost is measured, but no production lane has spliced a candidate yet).
+Summary quality under the aux model on the full live request shape (the aux arm of the
+measurement runs on recorded prefixes). Cross-provider aux channels were probed and are
+listed in the measurement report; the chosen aux is the one with a live channel at
+measurement time.
+
+**If reverted.** Summarisation returns to a full-price fresh prefix (Phase 0 measured
+`cacheRead: 0`), prepare-ahead disappears, and every summary is paid for at the boundary with
+no validity checks or discard accounting. Phase 2's `maskSummariserInput` lever would become
+meaningful again only by giving up the cache hit, which the Phase 3 measurement priced as the
+larger loss.
+

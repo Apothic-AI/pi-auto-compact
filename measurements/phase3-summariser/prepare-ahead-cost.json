@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "generated_utc": "2026-12-11T05:59:07.203Z",
+  "transcript": "/home/bitnom/.pi/agent/sessions/--home-bitnom-.herdr-worktrees-pi-auto-compact-ft40-r-c6v4-masking--/2026-12-09T03-25-47-497Z_01a258d5-f868-76d4-89cc-5caae545f2ab.jsonl",
+  "candidate_count": 3,
+  "provider": "muse-code",
+  "model": "muse-ember-1.1",
+  "thinking": "high",
+  "prices_source": "models.json muse-code/muse-ember-1.1 cost (USD per 1M tokens), verified against live probe usage.cost on 2026-12-11T05:44Z (session model muse-code/muse-ember-1.1)",
+  "max_summary_tokens": 16384,
+  "tool_choice_none": false,
+  "forced_invalid_reason": "model identity changed between prepare and splice",
+  "stats": {
+    "enabled": true,
+    "active": null,
+    "inFlight": false,
+    "prepared": 3,
+    "spliced": 0,
+    "discarded": 3,
+    "failed": 0,
+    "preparedCostUsd": 0.013354040000000001,
+    "usedCostUsd": 0,
+    "discardedCostUsd": 0.013354040000000001,
+    "discardedInputTokens": 136797,
+    "discardedCachedTokens": 0,
+    "discardedOutputTokens": 10795,
+    "discardedByReason": {
+      "model": 3
+    },
+    "wastedFraction": 1,
+    "discardRate": 1,
+    "budgetExhausted": true,
+    "windowFallbacks": 0,
+    "coverage": 1
+  },
+  "realised": {
+    "discarded_cost_usd": 0.013354040000000001,
+    "cost_sources_seen": [
+      "catalog"
+    ],
+    "discarded_tokens": 147592,
+    "discarded_input_tokens": 136797,
+    "discarded_cached_tokens": 0,
+    "discarded_output_tokens": 10795,
+    "wasted_fraction": 1,
+    "discard_rate": 1,
+    "budget": 3
+  },
+  "note": "Every candidate was deliberately invalidated, so a 100% discard rate is the CONSTRUCTION, not a production rate. The number that matters is the measured cost of one discarded candidate and the controller's accounting of it."
+}

@@ -1,0 +1,7 @@
+{
+  "input": 0.0075,
+  "cached_input": 0.00075,
+  "cache_write_input": 0.009375,
+  "output": 0.0375,
+  "source": "subrouterctl -o json model pricing, row gpt-6-luna, TokenX provider_prices (USD-normalised sheet values), fetched 2026-12-11T05:44Z"
+}

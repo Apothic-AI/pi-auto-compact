@@ -1,0 +1,22 @@
+[1] /home/bitnom/.pi/agent/sessions/--home-bitnom-Code-open-surrealdb-ds--/2026-10-24T21-13-30-449Z_01a16fc2-f650-73c8-9226-ce4879a22c47.jsonl: region 31829 tokens, anchors 60, probes 3
+[2] /home/bitnom/.pi/agent/sessions/--home-bitnom-Code-solid-lynx--/2026-10-25T00-40-52-794Z_01a17080-d139-75d6-959e-6e9e51e34b04.jsonl: region 38635 tokens, anchors 82, probes 3
+[3] /home/bitnom/.pi/agent/sessions/--home-bitnom-Documents-Fleet--/2026-11-01T07-01-38-254Z_01a195e9-ed4c-7703-b991-fb995e7cd40d.jsonl: region 35937 tokens, anchors 53, probes 3
+# Phase 3 summariser identity measurement
+
+Lane: muse-code/muse-ember-1.1 @ high  ·  Aux: relayfast/gpt-6-luna @ low
+Prompt: pi-auto-compact/cache-identical/v1  ·  transcripts 3  ·  probes/transcript 3
+
+| arm | exact recall | constraint survival | paired continuation | summary cost | cache hit |
+|---|---|---|---|---|---|
+| A_lane | 42.6% (83/195) | 50.0% (30/60) | 66.7% (6/9) | $0.024998 · 291269 tok (catalog) | 0.0% |
+| B_aux | 22.1% (43/195) | 15.0% (9/60) | 66.7% (6/9) | $0.000995 · 277097 tok (sheet) | 70.9% |
+| C_deterministic_first | 81.5% (159/195) | 80.0% (48/60) | 100.0% (6/6) | $0.024998 · 291269 tok (catalog) | 0.0% |
+
+Noise: exact/constraint 5.0 pts, continuation 1 probe of 9.
+Best: exact 81.5%, constraint 80.0%, continuation 100.0%.
+
+CHOICE: C_deterministic_first
+C_deterministic_first is the cheapest configuration within noise of the best on all three metrics.
+
+wrote measurements/phase3-summariser/report-supplement.json
+SUPPLEMENT_EXIT:0

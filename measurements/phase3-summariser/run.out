@@ -1,0 +1,22 @@
+[1] /home/bitnom/.pi/agent/sessions/--home-bitnom-.herdr-worktrees-pi-auto-compact-ft40-r-c6v4-masking--/2026-12-09T03-25-47-497Z_01a258d5-f868-76d4-89cc-5caae545f2ab.jsonl: region 7458 tokens, anchors 21, probes 3
+[2] /home/bitnom/.pi/agent/sessions/--home-bitnom-.herdr-worktrees-muse-for-linux-okq9--/2026-12-09T08-19-15-149Z_01a259e2-a44c-7082-bebc-5164ac8ab34b.jsonl: region 23776 tokens, anchors 64, probes 3
+[3] /home/bitnom/.pi/agent/sessions/--home-bitnom-.herdr-worktrees-yellowstone-model-fallback-install--/2026-12-02T07-15-32-643Z_01a2359b-cca2-7710-8eb6-81bf5d963728.jsonl: region 25109 tokens, anchors 41, probes 3
+[4] /home/bitnom/.pi/agent/sessions/--home-bitnom-Documents-Fleet--/2026-11-05T04-45-21-940Z_01a1aa06-9a94-7797-99f0-f2b7548033e5.jsonl: region 20775 tokens, anchors 39, probes 3
+# Phase 3 summariser identity measurement
+
+Lane: subrouter-deepseek-flash/deepseek-v4.1-flash-1017 @ high  ·  Aux: subrouter-claude/claude-sonnet-5-5 @ high
+Prompt: pi-auto-compact/cache-identical/v1  ·  transcripts 4  ·  probes/transcript 3
+
+| arm | exact recall | constraint survival | paired continuation | summary cost | cache hit |
+|---|---|---|---|---|---|
+| A_lane | 24.2% (40/165) | NOT MEASURED (0/0) | 58.3% (7/12) | $0.000000 · 400163 tok | 14.7% |
+| B_aux | 16.4% (27/165) | NOT MEASURED (0/0) | 66.7% (8/12) | $0.000000 · 637020 tok | 0.0% |
+| C_deterministic_first | 66.7% (110/165) | NOT MEASURED (0/0) | 50.0% (6/12) | $0.000000 · 400163 tok | 14.7% |
+
+Noise: exact/constraint 5.0 pts, continuation 1 probe of 12.
+Best: exact 66.7%, constraint 0.0%, continuation 66.7%.
+
+CHOICE: C_deterministic_first
+No configuration was within noise of the best on all three metrics; C_deterministic_first is the best-scoring configuration and must be reviewed before adoption.
+
+wrote measurements/phase3-summariser/report.json

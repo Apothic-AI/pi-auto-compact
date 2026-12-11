@@ -1,0 +1,343 @@
+{
+  "schema": 1,
+  "harness": {
+    "name": "phase3-summariser-identity",
+    "version": "0.1.0"
+  },
+  "generated_utc": "2026-12-10T00:59:53.247Z",
+  "config": {
+    "lane": {
+      "provider": "subrouter-deepseek-flash",
+      "model": "deepseek-v4.1-flash-1017",
+      "thinking": "high"
+    },
+    "aux": {
+      "provider": "subrouter-claude",
+      "model": "claude-sonnet-5-5",
+      "thinking": "high"
+    },
+    "prompt_version": "pi-auto-compact/cache-identical/v1",
+    "request_shape": "live prefix unchanged + one appended instruction; tools present, execution denied",
+    "transcripts_requested": 3,
+    "keep_recent_tokens": 20000,
+    "reserve_tokens": 0,
+    "max_region_tokens": 40000,
+    "continuation_probes_per_transcript": 3
+  },
+  "decision": {
+    "rule": "Adopt the CHEAPEST configuration whose exact-recall, constraint-survival and paired-continuation scores are not worse than the best by more than measurement noise.",
+    "noise": {
+      "exact_recall_absolute": 0.05,
+      "constraint_survival_absolute": 0.05,
+      "continuation_probes_absolute": 1
+    },
+    "pre_registered_population": "transcripts with a Pi-computable cut point and a region under --max-region-tokens; probes are the paired-continuation population",
+    "best": {
+      "exact": 0.6666666666666666,
+      "constraint": 0,
+      "continuation": 0.6666666666666666
+    },
+    "within_noise": {
+      "A_lane": false,
+      "B_aux": false,
+      "C_deterministic_first": false
+    },
+    "chosen": "C_deterministic_first",
+    "chosen_reason": "No configuration was within noise of the best on all three metrics; C_deterministic_first is the best-scoring configuration and must be reviewed before adoption."
+  },
+  "aggregates": {
+    "A_lane": {
+      "arm": "A_lane",
+      "exactPopulation": 165,
+      "exactPresent": 40,
+      "exactRecall": 0.24242424242424243,
+      "constraintPopulation": 0,
+      "constraintSurvived": 0,
+      "constraintSurvival": null,
+      "probes": 12,
+      "compactedCorrect": 7,
+      "compactedRate": 0.5833333333333334,
+      "fullCorrect": 11,
+      "fullRate": 0.9166666666666666,
+      "summaryCostUsd": 0,
+      "summaryInputTokens": 330211,
+      "summaryCachedTokens": 56704,
+      "summaryOutputTokens": 13248,
+      "summaryTokensTotal": 400163,
+      "cacheHitRate": 0.14655415272088185,
+      "continuationCostUsd": 0
+    },
+    "B_aux": {
+      "arm": "B_aux",
+      "exactPopulation": 165,
+      "exactPresent": 27,
+      "exactRecall": 0.16363636363636364,
+      "constraintPopulation": 0,
+      "constraintSurvived": 0,
+      "constraintSurvival": null,
+      "probes": 12,
+      "compactedCorrect": 8,
+      "compactedRate": 0.6666666666666666,
+      "fullCorrect": 12,
+      "fullRate": 1,
+      "summaryCostUsd": 0,
+      "summaryInputTokens": 597750,
+      "summaryCachedTokens": 0,
+      "summaryOutputTokens": 39270,
+      "summaryTokensTotal": 637020,
+      "cacheHitRate": 0,
+      "continuationCostUsd": 0
+    },
+    "C_deterministic_first": {
+      "arm": "C_deterministic_first",
+      "exactPopulation": 165,
+      "exactPresent": 110,
+      "exactRecall": 0.6666666666666666,
+      "constraintPopulation": 0,
+      "constraintSurvived": 0,
+      "constraintSurvival": null,
+      "probes": 12,
+      "compactedCorrect": 6,
+      "compactedRate": 0.5,
+      "fullCorrect": 12,
+      "fullRate": 1,
+      "summaryCostUsd": 0,
+      "summaryInputTokens": 330211,
+      "summaryCachedTokens": 56704,
+      "summaryOutputTokens": 13248,
+      "summaryTokensTotal": 400163,
+      "cacheHitRate": 0.14655415272088185,
+      "continuationCostUsd": 0
+    }
+  },
+  "transcripts": [
+    {
+      "path": "/home/bitnom/.pi/agent/sessions/--home-bitnom-.herdr-worktrees-pi-auto-compact-ft40-r-c6v4-masking--/2026-12-09T03-25-47-497Z_01a258d5-f868-76d4-89cc-5caae545f2ab.jsonl",
+      "sha256_before": "bfd72ed35f30d03db4301dede75d7d8f52d3befb827f21b1247bb0e2072476fe",
+      "region_chars": 29829,
+      "region_tokens_est": 7458,
+      "probes": 3,
+      "anchors": 21,
+      "constraints": 0,
+      "previous_summary": true,
+      "appendix_chars": 5835,
+      "arms": {
+        "A_lane": {
+          "exact_recall": 0.38095238095238093,
+          "exact_population": 21,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 1,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 13553,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0.9997331293255288,
+          "continuation_cost_usd": 0,
+          "error": null
+        },
+        "B_aux": {
+          "exact_recall": 0.3333333333333333,
+          "exact_population": 21,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 1,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 7900,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0,
+          "error": null
+        },
+        "C_deterministic_first": {
+          "exact_recall": 0.8571428571428571,
+          "exact_population": 21,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 1,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 19390,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0.9997331293255288,
+          "continuation_cost_usd": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "path": "/home/bitnom/.pi/agent/sessions/--home-bitnom-.herdr-worktrees-muse-for-linux-okq9--/2026-12-09T08-19-15-149Z_01a259e2-a44c-7082-bebc-5164ac8ab34b.jsonl",
+      "sha256_before": "ba1a14653526cda1ae416cf1408abddcf396ac86f925636e5fc59b8e064d71b1",
+      "region_chars": 95101,
+      "region_tokens_est": 23776,
+      "probes": 3,
+      "anchors": 64,
+      "constraints": 0,
+      "previous_summary": true,
+      "appendix_chars": 18126,
+      "arms": {
+        "A_lane": {
+          "exact_recall": 0.25,
+          "exact_population": 64,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 0.6666666666666666,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 10067,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0.005063090858747676,
+          "continuation_cost_usd": 0,
+          "error": null
+        },
+        "B_aux": {
+          "exact_recall": 0.1875,
+          "exact_population": 64,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 0.6666666666666666,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 9114,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0,
+          "error": null
+        },
+        "C_deterministic_first": {
+          "exact_recall": 0.703125,
+          "exact_population": 64,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 0.6666666666666666,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 28195,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0.005063090858747676,
+          "continuation_cost_usd": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "path": "/home/bitnom/.pi/agent/sessions/--home-bitnom-.herdr-worktrees-yellowstone-model-fallback-install--/2026-12-02T07-15-32-643Z_01a2359b-cca2-7710-8eb6-81bf5d963728.jsonl",
+      "sha256_before": "61a6ee8793b7da7046a769061665b751bd0f958fa01fe7a1917740193c33b4e1",
+      "region_chars": 100434,
+      "region_tokens_est": 25109,
+      "probes": 3,
+      "anchors": 41,
+      "constraints": 0,
+      "previous_summary": true,
+      "appendix_chars": 18959,
+      "arms": {
+        "A_lane": {
+          "exact_recall": 0.21951219512195122,
+          "exact_population": 41,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 0.3333333333333333,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 10653,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0,
+          "error": null
+        },
+        "B_aux": {
+          "exact_recall": 0.12195121951219512,
+          "exact_population": 41,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 0.6666666666666666,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 8280,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0,
+          "error": null
+        },
+        "C_deterministic_first": {
+          "exact_recall": 0.6829268292682927,
+          "exact_population": 41,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 0.3333333333333333,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 29614,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "path": "/home/bitnom/.pi/agent/sessions/--home-bitnom-Documents-Fleet--/2026-11-05T04-45-21-940Z_01a1aa06-9a94-7797-99f0-f2b7548033e5.jsonl",
+      "sha256_before": "6fee58bb39493917af168730d3a9fe6f9010d7a7b7363391bf217e8a5e2badea",
+      "region_chars": 83100,
+      "region_tokens_est": 20775,
+      "probes": 3,
+      "anchors": 39,
+      "constraints": 0,
+      "previous_summary": true,
+      "appendix_chars": 17074,
+      "arms": {
+        "A_lane": {
+          "exact_recall": 0.1794871794871795,
+          "exact_population": 39,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 0.3333333333333333,
+          "continuation_full": 0.6666666666666666,
+          "continuation_probes": 3,
+          "summary_chars": 9829,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0,
+          "error": null
+        },
+        "B_aux": {
+          "exact_recall": 0.07692307692307693,
+          "exact_population": 39,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 0.3333333333333333,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 5125,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0,
+          "error": null
+        },
+        "C_deterministic_first": {
+          "exact_recall": 0.48717948717948717,
+          "exact_population": 39,
+          "constraint_survival": null,
+          "constraint_population": 0,
+          "continuation_compacted": 0,
+          "continuation_full": 1,
+          "continuation_probes": 3,
+          "summary_chars": 26905,
+          "summary_cost_usd": 0,
+          "summary_cache_hit": 0,
+          "continuation_cost_usd": 0,
+          "error": null
+        }
+      }
+    }
+  ],
+  "skipped": [],
+  "limitations": [
+    "Recorded transcripts contain no system prompt or tool schema; the summary call here uses the recorded message prefix. Cache-hit numbers are therefore about the recorded prefix, not a live lane request.",
+    "Continuation is agent-judged exact match on planted anchor questions, with the lane model as the answering model for every arm; it measures checkpoint state-value, not full lane behaviour.",
+    "N is small and stated in transcripts/probes; differences within the noise thresholds are not evidence of a better configuration.",
+    "C shares A's summary call; the appendix is deterministic and adds zero provider cost. Its exact-recall advantage is therefore a property of the deterministic layer, not of a stronger model.",
+    "The configured provider reports no billed cost (usage.cost.total is 0), so the cheapness ranking falls back to measured summary tokens: input + cacheRead + output. The cache hit is 0 because this process sends a recorded prefix the provider has not seen; it is not a regression of the production cache-identical shape."
+  ]
+}
