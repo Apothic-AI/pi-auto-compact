@@ -103,6 +103,14 @@ function install(pi: MockPi) {
 			}
 			return results;
 		},
+
+		fireSessionBeforeCompact: async (event: any, ctx: any) => {
+			const results = [];
+			for (const handler of pi.events.get("session_before_compact")!) {
+				results.push(await handler(event, ctx));
+			}
+			return results[0];
+		},
 		fireSessionStart: (ctx: any) =>
 			pi.events.get("session_start")!.map((h) => h({}, ctx)),
 		fireSessionCompact: (ctx: any) =>
@@ -198,6 +206,8 @@ function makeCtx(opts: {
 	onCompact?: (handlers: CompactHandler) => void;
 	model?: { provider: string; id: string; contextWindow: number } | undefined;
 	streamSimple?: (...args: any[]) => any;
+	findModel?: (provider: string, id: string) => any;
+	allModels?: any[];
 	signal?: AbortSignal;
 	thinkingLevel?: string;
 }): CtxHarness {
@@ -208,9 +218,14 @@ function makeCtx(opts: {
 			model: "model" in opts ? opts.model : MODEL,
 			signal: opts.signal,
 			thinkingLevel: opts.thinkingLevel ?? "off",
-			modelRegistry: opts.streamSimple
-				? { streamSimple: opts.streamSimple }
-				: undefined,
+			modelRegistry:
+				opts.streamSimple || opts.findModel || opts.allModels
+					? {
+							streamSimple: opts.streamSimple,
+							find: opts.findModel,
+							getAll: opts.allModels ? () => opts.allModels : undefined,
+						}
+					: undefined,
 			getContextUsage: () => opts.usage,
 			compact(handlers: CompactHandler) {
 				compacts.push(handlers);
@@ -793,6 +808,274 @@ test("/compact-threshold without arguments reports both thresholds", async () =>
 
 // --- mid-run turn_end compaction & review fixes ------------------------------
 
+// --- summarizer model/effort configuration (swarm-rk68) ----------------------
+// Pi's compact() summarises with the model + thinking level it is handed, capped
+// by that model's maxTokens. The session pair is the default; a configured
+// summarizer must reach streamSimple verbatim, and an unknown configured model
+// must fail loudly naming the value instead of silently using the session model.
+
+const SUMMARIZER_MODEL = { provider: "flash", id: "flash-big", reasoning: true, contextWindow: 1_000_000, maxTokens: 32768 };
+const SESSION_REASONING_MODEL = { ...MODEL, reasoning: true };
+
+function makeSummarizerStream(calls: Array<{ model: any; options: any }>) {
+	return (model: any, _context: any, options: any) => {
+		calls.push({ model, options });
+		const stream = createAssistantMessageEventStream();
+		const msg = makeAssistantResponse("Compacted summary");
+		stream.push({ type: "start", partial: msg });
+		stream.push({ type: "done", reason: "stop", message: msg });
+		return stream;
+	};
+}
+
+function makeSummarizerEntries() {
+	return makeBoundaryContextEntries([
+		{ id: "e1", role: "user", text: "old prompt " + "a".repeat(20_000) },
+		{ id: "e2", role: "assistant", text: "old answer" },
+		{ id: "e3", role: "user", text: "keep turn " + "b".repeat(4_000) },
+		{ id: "e4", role: "assistant", text: "calling tool", toolCallId: "c1" },
+		{ id: "e5", role: "toolResult", text: "tool output", toolCallId: "c1" },
+	]);
+}
+
+function findSummarizerModel(provider: string, id: string) {
+	return provider === SUMMARIZER_MODEL.provider && id === SUMMARIZER_MODEL.id ? SUMMARIZER_MODEL : undefined;
+}
+
+function makeSummarizerPreparation() {
+	return {
+		messagesToSummarize: [
+			{ role: "user", content: "old prompt " + "a".repeat(20_000), timestamp: Date.now() },
+			makeAssistantResponse("old answer"),
+		],
+		turnPrefixMessages: [],
+		isSplitTurn: false,
+		tokensBefore: 100_000,
+		firstKeptEntryId: "e3",
+		fileOps: { read: new Set<string>(), written: new Set<string>(), edited: new Set<string>() },
+		settings: { enabled: true, reserveTokens: 16384, keepRecentTokens: 1000 },
+	};
+}
+
+test("summarizer unset: turn_end summarises with the session model and session thinking exactly as before (swarm-rk68)", async () => {
+	writeConfig({ threshold: 78 });
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 } });
+	try {
+		const pi = install(makePi());
+		const calls: Array<{ model: any; options: any }> = [];
+		const h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			model: SESSION_REASONING_MODEL,
+			thinkingLevel: "high",
+			streamSimple: makeSummarizerStream(calls),
+			findModel: findSummarizerModel,
+		});
+		const [result] = await pi.fireTurnEnd(h.ctx, {
+			outcome: "completed",
+			toolResults: [{ role: "toolResult" }],
+			entries: [],
+			context: { contextEntries: makeSummarizerEntries(), pendingMessages: [] },
+		});
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0]!.model.provider, SESSION_REASONING_MODEL.provider);
+		assert.equal(calls[0]!.model.id, SESSION_REASONING_MODEL.id);
+		assert.equal(calls[0]!.options.reasoning, "high", "session thinking level reaches the summary call untouched");
+		assert.equal(result.entries[0].type, "compaction");
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("summarizer configured: provider/model + thinking reach the summary call; bare id resolves; invalid thinking drops alone (swarm-rk68)", async () => {
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 } });
+	try {
+		// provider/model form with an explicit effort override.
+		writeConfig({ threshold: 78, summarizer: { model: "flash/flash-big", thinking: "low" } });
+		let pi = install(makePi());
+		let calls: Array<{ model: any; options: any }> = [];
+		let h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			model: SESSION_REASONING_MODEL,
+			thinkingLevel: "high",
+			streamSimple: makeSummarizerStream(calls),
+			findModel: findSummarizerModel,
+		});
+		const [configured] = await pi.fireTurnEnd(h.ctx, {
+			outcome: "completed",
+			toolResults: [{ role: "toolResult" }],
+			entries: [],
+			context: { contextEntries: makeSummarizerEntries(), pendingMessages: [] },
+		});
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0]!.model.provider, "flash");
+		assert.equal(calls[0]!.model.id, "flash-big");
+		assert.equal(calls[0]!.options.reasoning, "low", "configured thinking replaces the session level");
+		assert.equal(configured.entries[0].type, "compaction");
+
+		// Bare model id: not under the session provider, resolved by unique id.
+		writeConfig({ threshold: 78, summarizer: { model: "flash-big", thinking: "medium" } });
+		pi = install(makePi());
+		calls = [];
+		h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			model: SESSION_REASONING_MODEL,
+			thinkingLevel: "high",
+			streamSimple: makeSummarizerStream(calls),
+			findModel: findSummarizerModel,
+			allModels: [SESSION_REASONING_MODEL, SUMMARIZER_MODEL],
+		});
+		await pi.fireTurnEnd(h.ctx, {
+			outcome: "completed",
+			toolResults: [{ role: "toolResult" }],
+			entries: [],
+			context: { contextEntries: makeSummarizerEntries(), pendingMessages: [] },
+		});
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0]!.model.id, "flash-big");
+		assert.equal(calls[0]!.options.reasoning, "medium");
+
+		// An unknown thinking level is dropped alone: the model still applies,
+		// and the effort falls back to the session level the user is running at.
+		writeConfig({ threshold: 78, summarizer: { model: "flash/flash-big", thinking: "bogus" } });
+		pi = install(makePi());
+		calls = [];
+		h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			model: SESSION_REASONING_MODEL,
+			thinkingLevel: "high",
+			streamSimple: makeSummarizerStream(calls),
+			findModel: findSummarizerModel,
+		});
+		await pi.fireTurnEnd(h.ctx, {
+			outcome: "completed",
+			toolResults: [{ role: "toolResult" }],
+			entries: [],
+			context: { contextEntries: makeSummarizerEntries(), pendingMessages: [] },
+		});
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0]!.model.id, "flash-big");
+		assert.equal(calls[0]!.options.reasoning, "high", "invalid thinking drops to the session level, never a substituted effort");
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("summarizer unknown model fails loudly naming the value, never silently falling back (swarm-rk68)", async () => {
+	writeConfig({ threshold: 78, summarizer: { model: "nope/missing-model", thinking: "low" } });
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 } });
+	try {
+		const pi = install(makePi());
+		const calls: Array<{ model: any; options: any }> = [];
+		const h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			model: SESSION_REASONING_MODEL,
+			thinkingLevel: "high",
+			streamSimple: makeSummarizerStream(calls),
+			findModel: findSummarizerModel,
+		});
+		const [res] = await pi.fireTurnEnd(h.ctx, {
+			outcome: "completed",
+			toolResults: [{ role: "toolResult" }],
+			entries: [],
+			context: { contextEntries: makeSummarizerEntries(), pendingMessages: [] },
+		});
+		assert.equal(res, undefined, "no compaction draft from an unresolvable summarizer");
+		assert.equal(calls.length, 0, "the provider is never called for an unknown configured model");
+		assert.equal(h.statuses.at(-1), "mid-run compact failed");
+		assert.match(h.notifies.at(-1)!.text, /nope\/missing-model/, "the error names the configured value");
+		assert.match(h.notifies.at(-1)!.text, /not found/);
+
+		// Pi's own paths cancel instead of falling back to the session model.
+		const sbcRes = await pi.fireSessionBeforeCompact({ preparation: makeSummarizerPreparation() }, h.ctx);
+		assert.deepEqual(sbcRes, { cancel: true });
+		assert.equal(calls.length, 0);
+		assert.equal(h.notifies.at(-1)!.kind, "error");
+		assert.match(h.notifies.at(-1)!.text, /nope\/missing-model/);
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("summarizer per-model override resolves exact > wildcard > top-level, and rides session_before_compact with exactness off (swarm-rk68)", async () => {
+	writeConfig({
+		threshold: 78,
+		exactness: { enabled: false },
+		summarizer: {
+			thinking: "high",
+			modelOverrides: {
+				"*": { thinking: "max" },
+				"deepseek/deepseek-flash": { model: "flash/flash-big", thinking: "minimal" },
+			},
+		},
+	});
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 } });
+	try {
+		const pi = install(makePi());
+		// Exact session-model override wins over the wildcard and the top level,
+		// and applies on Pi's own path even with the exactness layer disabled.
+		const calls1: Array<{ model: any; options: any }> = [];
+		const h1 = makeCtx({
+			model: SESSION_REASONING_MODEL,
+			thinkingLevel: "high",
+			streamSimple: makeSummarizerStream(calls1),
+			findModel: findSummarizerModel,
+		});
+		const sbcRes = await pi.fireSessionBeforeCompact({ preparation: makeSummarizerPreparation() }, h1.ctx);
+		assert.equal(calls1.length, 1);
+		assert.equal(calls1[0]!.model.id, "flash-big");
+		assert.equal(calls1[0]!.options.reasoning, "minimal");
+		assert.ok(String(sbcRes.compaction.summary).startsWith("Compacted summary"));
+		assert.doesNotMatch(String(sbcRes.compaction.summary), /Deterministic checkpoint appendix/, "exactness stays off on this path");
+
+		// A different session model takes the wildcard: thinking only, session model kept.
+		const other = { provider: "relayfast", id: "gpt-6-sol", contextWindow: 1_050_000, reasoning: true };
+		const calls2: Array<{ model: any; options: any }> = [];
+		const h2 = makeCtx({
+			model: other,
+			thinkingLevel: "low",
+			streamSimple: makeSummarizerStream(calls2),
+			findModel: findSummarizerModel,
+		});
+		await pi.fireSessionBeforeCompact({ preparation: makeSummarizerPreparation() }, h2.ctx);
+		assert.equal(calls2.length, 1);
+		assert.equal(calls2[0]!.model.provider, "relayfast");
+		assert.equal(calls2[0]!.options.reasoning, "max", "most-specific wildcard beats the top-level thinking");
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("/compact-threshold summarizer sets, shows, validates and resets (swarm-rk68)", async () => {
+	writeConfig({ threshold: 78 });
+	try {
+		const pi = install(makePi());
+		const h = makeCtx({ usage: undefined });
+		await pi.command("compact-threshold").handler("summarizer", h.ctx);
+		assert.match(h.notifies.at(-1)!.text, /session model at session thinking \(unconfigured\)/);
+
+		await pi.command("compact-threshold").handler("summarizer flash/flash-big low", h.ctx);
+		assert.match(h.notifies.at(-1)!.text, /Summarizer set to flash\/flash-big at low/);
+		assert.deepEqual(JSON.parse(readFileSync(CONFIG_FILE, "utf8")).summarizer, { model: "flash/flash-big", thinking: "low" });
+
+		await pi.command("compact-threshold").handler("summarizer flash/flash-big bogus", h.ctx);
+		assert.equal(h.notifies.at(-1)!.kind, "warning");
+		assert.match(h.notifies.at(-1)!.text, /Usage: \/compact-threshold summarizer/);
+
+		await pi.command("compact-threshold").handler("", h.ctx);
+		assert.match(h.notifies.at(-1)!.text, /Summarizer: flash\/flash-big at low/);
+
+		await pi.command("compact-threshold").handler("summarizer reset", h.ctx);
+		assert.match(h.notifies.at(-1)!.text, /Summarizer cleared/);
+		assert.deepEqual(JSON.parse(readFileSync(CONFIG_FILE, "utf8")).summarizer, {});
+	} finally {
+		writeConfig({ threshold: 78 });
+	}
+});
+
 test("turn_end with toolResults compacts via CompactionEntryDraft without continue: true", async () => {
 	writeConfig({ threshold: 78 });
 	writePiSettings({ compaction: { keepRecentTokens: 1_000 } });
@@ -1035,7 +1318,7 @@ test("describePiTrigger handles disabled compaction and virtual models", async (
 test("/compact-threshold getArgumentCompletions filters subcommands", () => {
 	const pi = install(makePi());
 	const cmd = pi.command("compact-threshold");
-	assert.equal(cmd.getArgumentCompletions!("").length, 4);
+	assert.equal(cmd.getArgumentCompletions!("").length, 5);
 	assert.deepEqual(
 		cmd.getArgumentCompletions!("al").map((c: any) => c.value),
 		["align on", "align off"],
@@ -1047,6 +1330,10 @@ test("/compact-threshold getArgumentCompletions filters subcommands", () => {
 	assert.deepEqual(
 		cmd.getArgumentCompletions!("re").map((c: any) => c.value),
 		["reset"],
+	);
+	assert.deepEqual(
+		cmd.getArgumentCompletions!("su").map((c: any) => c.value),
+		["summarizer "],
 	);
 	assert.equal(cmd.getArgumentCompletions!("unknown"), null);
 });

@@ -76,8 +76,148 @@ interface PluginConfig {
 	alignedReserveTokens: Record<string, number>;
 	/** Deterministic exactness layer appended to every checkpoint this extension writes. */
 	exactness: ExactnessConfig;
+	/** Model + reasoning effort used to write summaries (swarm-rk68). Absent/null = session model at current thinking. */
+	summarizer: SummarizerConfig;
 	/** Batched tool-result masking before summarising (see extensions/masking.ts). */
 	masking: MaskingConfig;
+}
+
+/**
+ * Which model writes compaction summaries, and at what reasoning effort.
+ *
+ * Opt-in only: the default is empty, meaning "exactly what Pi did before this
+ * setting existed" — the session model at the session's current thinking
+ * level. A lane on a small-output model (e.g. an 8192-token cap) fails every
+ * compaction with "generation hit the token cap" because Pi caps the summary
+ * at the session model's `maxTokens`; pointing the summariser at a model with
+ * a larger output limit is the fix, and it must never be imposed fleet-wide
+ * by a default in code.
+ *
+ * `model` is a `provider/model` key (a bare model id is also accepted and is
+ * resolved against the session model's provider first, then by unique id).
+ * `thinking` is a Pi thinking level (`off` | `minimal` | `low` | `medium` |
+ * `high` | `xhigh` | `max`); absent/`null` keeps the session's current level.
+ * `modelOverrides` keys are SESSION-model patterns (exact `provider/model`,
+ * exact id, or `*` wildcard) resolved exactly like `modelThresholds`, so one
+ * lane can summarise with a different model than another.
+ */
+interface SummarizerOverride {
+	model?: string | null;
+	thinking?: SummarizerThinking | null;
+}
+
+interface SummarizerConfig {
+	model?: string | null;
+	thinking?: SummarizerThinking | null;
+	modelOverrides?: Record<string, SummarizerOverride>;
+}
+
+/** The thinking levels Pi accepts for a summarisation request. */
+type SummarizerThinking =
+	| "off"
+	| "minimal"
+	| "low"
+	| "medium"
+	| "high"
+	| "xhigh"
+	| "max";
+
+const SUMMARIZER_THINKING_LEVELS: readonly SummarizerThinking[] = [
+	"off",
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+];
+
+function validSummarizerThinking(value: unknown): value is SummarizerThinking {
+	return (
+		typeof value === "string" &&
+		(SUMMARIZER_THINKING_LEVELS as readonly string[]).includes(value)
+	);
+}
+
+/**
+ * Parse one summarizer override (or the top-level block): keep a non-empty
+ * model string and a known thinking level, drop everything else to unset.
+ * An invalid `thinking` value is dropped ALONE — silently substituting a
+ * level the user did not ask for would summarise at an effort nobody chose.
+ */
+function parseSummarizerOverride(raw: unknown): SummarizerOverride {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	const override: SummarizerOverride = {};
+	if (typeof source.model === "string" && source.model.trim().length > 0) {
+		override.model = source.model.trim();
+	}
+	if (validSummarizerThinking(source.thinking)) {
+		override.thinking = source.thinking;
+	}
+	return override;
+}
+
+function parseSummarizerConfig(raw: unknown): SummarizerConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	const config: SummarizerConfig = { ...parseSummarizerOverride(source) };
+	const overrides: Record<string, SummarizerOverride> = {};
+	if (source.modelOverrides && typeof source.modelOverrides === "object" && !Array.isArray(source.modelOverrides)) {
+		for (const [pattern, value] of Object.entries(source.modelOverrides as Record<string, unknown>)) {
+			if (pattern.length === 0) continue;
+			const parsed = parseSummarizerOverride(value);
+			if (parsed.model !== undefined || parsed.thinking !== undefined) {
+				overrides[pattern] = parsed;
+			}
+		}
+	}
+	if (Object.keys(overrides).length > 0) config.modelOverrides = overrides;
+	return config;
+}
+
+/**
+ * The `*`-wildcard matching `effectiveThreshold` uses for thresholds: escape
+ * every literal chunk, turn `*` into `.*`, anchor both ends, case-insensitive.
+ * Shared so a summarizer pattern can never drift from threshold semantics.
+ */
+function wildcardPatternMatches(pattern: string, value: string): boolean {
+	const escaped = pattern
+		.split("*")
+		.map((part) => part.replace(/[|\\{}()[\]^$+?.]/g, "\\$&"))
+		.join(".*");
+	return new RegExp(`^${escaped}$`, "i").test(value);
+}
+
+/**
+ * Resolve the summarizer override for one SESSION model: exact
+ * `provider/model`, then exact id, then the most-specific matching `*`
+ * pattern (fewest `*`, longest literal text; ties by config insertion
+ * order), then the top-level block's own fields. Returns the merged
+ * `{ model, thinking }` — either may be undefined, meaning "session
+ * default" for that half.
+ */
+function effectiveSummarizer(
+	config: PluginConfig,
+	model: ExtensionContext["model"],
+): SummarizerOverride {
+	const summarizer = config.summarizer;
+	const resolved: SummarizerOverride = {};
+	if (summarizer.model !== undefined) resolved.model = summarizer.model;
+	if (summarizer.thinking !== undefined) resolved.thinking = summarizer.thinking;
+	if (!model || !summarizer.modelOverrides) return resolved;
+	const exactKeys = [`${model.provider}/${model.id}`, model.id];
+	for (const key of exactKeys) {
+		const hit = summarizer.modelOverrides[key];
+		if (hit) return { ...resolved, ...hit };
+	}
+	const handwritten = Object.entries(summarizer.modelOverrides).filter(([pattern]) => pattern.includes("*"));
+	const candidates = handwritten
+		.map(([pattern, value], order) => ({ pattern, value, order, specificity: pattern.replace(/\*/g, "").length }))
+		.filter(({ pattern }) =>
+			wildcardPatternMatches(pattern, `${model.provider}/${model.id}`) ||
+			wildcardPatternMatches(pattern, model.id),
+		)
+		.sort((a, b) => b.specificity - a.specificity || a.order - b.order);
+	return candidates.length > 0 ? { ...resolved, ...candidates[0]!.value } : resolved;
 }
 
 function defaultConfig(): PluginConfig {
@@ -87,6 +227,9 @@ function defaultConfig(): PluginConfig {
 		alignPiThreshold: false,
 		alignedReserveTokens: {},
 		exactness: { ...DEFAULT_EXACTNESS_CONFIG },
+		// Opt-in only (swarm-rk68): empty means the session model at the session's
+		// current thinking level, byte-identical to the behaviour before this setting.
+		summarizer: {},
 		masking: { ...DEFAULT_MASKING_CONFIG },
 	};
 }
@@ -177,6 +320,7 @@ function parseConfig(raw: unknown, fallback: PluginConfig): PluginConfig {
 				? { ...alignedReserveTokens }
 				: fallback.alignedReserveTokens,
 		exactness: normaliseExactnessConfig(source.exactness),
+		summarizer: parseSummarizerConfig((source as { summarizer?: unknown }).summarizer),
 		masking: parseMaskingConfig((source as { masking?: unknown }).masking, fallback.masking),
 	};
 }
@@ -309,6 +453,11 @@ const COMMAND_COMPLETIONS: CompletionItems = [
 		value: "reset",
 		label: "reset",
 		description: "Reset threshold to default (78%) and clear alignment",
+	},
+	{
+		value: "summarizer ",
+		label: "summarizer",
+		description: "Show the configured summarizer model/effort (or session defaults)",
 	},
 ];
 
@@ -851,6 +1000,53 @@ export default function (pi: ExtensionAPI) {
 
 	const thresholdFor = (model: ExtensionContext["model"]): number => effectiveThreshold(config, model);
 
+	/**
+	 * Resolve the model + effort Pi's compact() should summarise with.
+	 *
+	 * Unconfigured (the default) returns the session pair untouched, so the
+	 * summarisation path is byte-identical to before this setting existed.
+	 * A configured model is looked up in the registry; an unknown one throws
+	 * naming the configured value — never a silent fallback to the session
+	 * model, which would hide the typo behind the very token-cap failure the
+	 * setting exists to fix.
+	 */
+	const resolveSummarizer = (
+		ctx: ExtensionContext,
+	): { model: NonNullable<ExtensionContext["model"]>; thinkingLevel: ExtensionContext["thinkingLevel"] } => {
+		const sessionModel = ctx.model!;
+		const override = effectiveSummarizer(config, sessionModel);
+		if (override.model === undefined && override.thinking === undefined) {
+			return { model: sessionModel, thinkingLevel: ctx.thinkingLevel };
+		}
+		let model = sessionModel;
+		const configuredModel: string | undefined = override.model ?? undefined;
+		if (configuredModel !== undefined) {
+			const slash = configuredModel.indexOf("/");
+			const byIdProvider = slash > 0
+				? undefined
+				: ctx.modelRegistry?.find?.(sessionModel.provider, configuredModel);
+			const found = slash > 0
+				? ctx.modelRegistry?.find?.(configuredModel.slice(0, slash), configuredModel.slice(slash + 1))
+				: (byIdProvider ??
+					(() => {
+						const matches = (ctx.modelRegistry?.getAll?.() ?? []).filter(
+							(candidate) => candidate.id === configuredModel,
+						);
+						return matches.length === 1 ? matches[0] : undefined;
+					})());
+			if (!found) {
+				throw new Error(
+					`Configured summarizer model "${configuredModel}" was not found in the model registry (session model ${sessionModel.provider}/${sessionModel.id}). Fix or remove "summarizer.model" in pi-auto-compact.json.`,
+				);
+			}
+			model = found;
+		}
+		return {
+			model,
+			thinkingLevel: override.thinking ?? ctx.thinkingLevel,
+		};
+	};
+
 	const rememberManaged = (key: string, reserveTokens: number): void => {
 		config.alignedReserveTokens = { ...config.alignedReserveTokens, [key]: reserveTokens };
 		writeConfig({ alignedReserveTokens: config.alignedReserveTokens });
@@ -1029,7 +1225,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("compact-threshold", {
-		description: `Show or set compaction percentages (usage: /compact-threshold [global%] | model <key-or-pattern> <percent|reset> | align on|off | reset)`,
+		description: `Show or set compaction percentages (usage: /compact-threshold [global%] | model <key-or-pattern> <percent|reset> | align on|off | summarizer <provider/model> [thinking]|reset | reset)`,
 		getArgumentCompletions: (argumentPrefix) => {
 			const query = argumentPrefix.trimStart().toLowerCase().replace(/\s+/g, " ");
 			const matches = COMMAND_COMPLETIONS.filter((item) =>
@@ -1109,6 +1305,36 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 
+			if (input === "summarizer") {
+				if (!tail) {
+					const override = effectiveSummarizer(config, ctx.model);
+					const blurb =
+						override.model === undefined && override.thinking === undefined
+							? "session model at session thinking (unconfigured)"
+							: `${override.model ?? `${modelKey(ctx.model) ?? "session model"} (configured thinking only)`} at ${override.thinking ?? "session thinking"}`;
+					ctx.ui.notify(`Summarizer for ${modelKey(ctx.model) ?? "current model"}: ${blurb}`, "info");
+					return;
+				}
+				if (tail.toLowerCase() === "reset") {
+					config.summarizer = {};
+					writeConfig({ summarizer: config.summarizer });
+					config = loadConfig(config);
+					ctx.ui.notify("Summarizer cleared — summaries use the session model again", "info");
+					return;
+				}
+				if (extra !== undefined && !validSummarizerThinking(extra.toLowerCase())) {
+					ctx.ui.notify(`Usage: /compact-threshold summarizer <provider/model> [${SUMMARIZER_THINKING_LEVELS.join("|")}] | reset`, "warning");
+					return;
+				}
+				const next: SummarizerConfig = { model: tail };
+				if (extra !== undefined) next.thinking = extra.toLowerCase() as SummarizerThinking;
+				config.summarizer = next;
+				writeConfig({ summarizer: next });
+				config = loadConfig(config);
+				ctx.ui.notify(`Summarizer set to ${tail}${next.thinking ? ` at ${next.thinking}` : ""}`, "info");
+				return;
+			}
+
 			if (!head) {
 				const lines = [
 					`Auto-compaction threshold: ${thresholdFor(ctx.model)}% for ${modelKey(ctx.model) ?? "current model"} (before prompts & after tool batches)`,
@@ -1118,6 +1344,12 @@ export default function (pi: ExtensionAPI) {
 				];
 				if (config.alignPiThreshold) {
 					lines.push("Pi threshold alignment: on");
+				}
+				const summarizerOverride = effectiveSummarizer(config, ctx.model);
+				if (summarizerOverride.model !== undefined || summarizerOverride.thinking !== undefined) {
+					lines.push(
+						`Summarizer: ${summarizerOverride.model ?? `${modelKey(ctx.model) ?? "session model"} (configured thinking only)`} at ${summarizerOverride.thinking ?? "session thinking"}`,
+					);
 				}
 				ctx.ui.notify(lines.join("\n"), "info");
 				return;
@@ -1277,14 +1509,15 @@ export default function (pi: ExtensionAPI) {
 			"warning",
 		);
 		try {
+			const summarizer = resolveSummarizer(ctx);
 			const result = await compact(
 				effectivePreparation,
-				ctx.model,
+				summarizer.model,
 				undefined,
 				undefined,
 				undefined,
 				signal,
-				ctx.thinkingLevel,
+				summarizer.thinkingLevel,
 				(model, context, options) =>
 					ctx.modelRegistry.streamSimple(
 						model,
@@ -1336,23 +1569,28 @@ export default function (pi: ExtensionAPI) {
 	// the model through `session_before_compact`, which may supply the whole result.
 	// Taking that path when the layer is enabled means those checkpoints carry the
 	// appendix too, for the SAME single model call Pi would have made — Pi skips its
-	// own `compact()` when a handler returns a compaction. Disabled or failed, this
-	// returns undefined and Pi takes its own path exactly as before.
+	// own `compact()` when a handler returns a compaction. With neither layer nor a
+	// configured summarizer, this returns undefined and Pi takes its own path exactly
+	// as before; a configured summarizer that fails cancels loudly instead.
 	pi.on("session_before_compact", async (event, ctx) => {
 		config = loadConfig(config);
-		if (!config.exactness.enabled) return;
 		if (!ctx.model || !ctx.modelRegistry?.streamSimple) return;
 		const preparation = event.preparation as CompactionPreparation | undefined;
 		if (!preparation || preparation.messagesToSummarize.length === 0) return;
+		const summarizerOverride = effectiveSummarizer(config, ctx.model);
+		const summarizerConfigured =
+			summarizerOverride.model !== undefined || summarizerOverride.thinking !== undefined;
+		if (!config.exactness.enabled && !summarizerConfigured) return;
 		try {
+			const summarizer = resolveSummarizer(ctx);
 			const result = await compact(
 				preparation,
-				ctx.model,
+				summarizer.model,
 				undefined,
 				undefined,
 				event.customInstructions,
 				event.signal,
-				ctx.thinkingLevel,
+				summarizer.thinkingLevel,
 				(model, context, options) =>
 					ctx.modelRegistry.streamSimple(
 						model,
@@ -1371,6 +1609,12 @@ export default function (pi: ExtensionAPI) {
 			return { compaction: checkpoint };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
+			if (summarizerConfigured) {
+				// A configured summarizer that cannot be used must fail loudly,
+				// never silently fall back to the session model (swarm-rk68).
+				notifySafe(ctx, `Configured summarizer failed, compaction cancelled: ${message}`, "error");
+				return { cancel: true };
+			}
 			notifySafe(ctx, `Exactness layer stood down, Pi compacts normally: ${message}`, "warning");
 			return;
 		}
