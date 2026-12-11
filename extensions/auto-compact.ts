@@ -5,9 +5,11 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { dirname, isAbsolute, join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai/compat";
 import {
 	compact,
@@ -57,6 +59,20 @@ import {
 	historyInstruction,
 	modelKeyOf,
 	PrepareAhead,
+	buildReinjection,
+	classifyCompactionTiming,
+	classifyFailure,
+	DEFAULT_FAILURE_CONFIG,
+	DEFAULT_REINJECT_CONFIG,
+	DEFAULT_TRIGGER_CONFIG,
+	deterministicFallbackSummary,
+	evaluateShrink,
+	evaluateTrigger,
+	extractInvokedSkills,
+	extractMessageLines,
+	extractRuledOutLines,
+	extractToolActions,
+	ThrashBreaker,
 	snapshotPrefix,
 	SUMMARY_PROMPT_VERSION,
 	type CheckpointPreparation,
@@ -69,6 +85,13 @@ import {
 	type SummariserDeps,
 	type SummaryUsage,
 	type WindowCap,
+	type BreakerEvent,
+	type ContextConsumer,
+	type FailureClass,
+	type FailureConfig,
+	type ReinjectConfig,
+	type ReinjectSnapshot,
+	type TriggerConfig,
 	type CacheIdenticalPrefix,
 } from "../curator/index.ts";
 
@@ -89,6 +112,8 @@ const CONFIG_FILE = join(getAgentDir(), "pi-auto-compact.json");
 const MASK_LEDGER_FILE = join(getAgentDir(), "pi-auto-compact-mask-ledger.jsonl");
 /** Append-only record of prepare-ahead candidates: prepared, spliced, discarded (with cost). */
 const PREPARE_LEDGER_FILE = join(getAgentDir(), "pi-auto-compact-prepare-ledger.jsonl");
+/** Append-only evidence for the Phase 4 failure breaker and re-injection (swarm-c6v4.6). */
+const CURATOR_LEDGER_FILE = join(getAgentDir(), "pi-auto-compact-curator-ledger.jsonl");
 /** Pi's own settings file. Alignment writes one compaction budget per model into it. */
 const SETTINGS_FILE = join(getAgentDir(), "settings.json");
 /** Compaction errors meaning "the context is already as small as it can get" — safe to send the prompt anyway. */
@@ -113,6 +138,12 @@ interface PluginConfig {
 	summariser: SummariserConfig;
 	/** Background-prepared summary candidates (Phase 3). */
 	prepareAhead: PrepareAheadConfig;
+	/** Live re-injection at compaction time (Phase 4, item 16). Disabled by default. */
+	reinject: ReinjectConfig;
+	/** Trigger arithmetic: min(percentage, absolute cap) + overhead floor (Phase 4, item 17). Disabled by default. */
+	trigger: TriggerConfig;
+	/** Failure discipline: shrink verdicts, graded ladder, thrash breaker (Phase 4, item 18). Disabled by default. */
+	failure: FailureConfig;
 }
 
 /**
@@ -266,6 +297,11 @@ function defaultConfig(): PluginConfig {
 		masking: { ...DEFAULT_MASKING_CONFIG },
 		summariser: { ...DEFAULT_SUMMARISER_CONFIG },
 		prepareAhead: { ...DEFAULT_PREPARE_AHEAD_CONFIG },
+		// Phase 4 (swarm-c6v4.6): every block defaults to disabled, so an unconfigured
+		// install keeps the exact Phase 3 + rk68 behaviour byte for byte.
+		reinject: { ...DEFAULT_REINJECT_CONFIG, standingInstructions: [] },
+		trigger: { ...DEFAULT_TRIGGER_CONFIG },
+		failure: { ...DEFAULT_FAILURE_CONFIG, cooldownMsByClass: { ...DEFAULT_FAILURE_CONFIG.cooldownMsByClass } },
 	};
 }
 
@@ -379,6 +415,60 @@ function parsePrepareAheadConfig(raw: unknown, fallback: PrepareAheadConfig): Pr
 	};
 }
 
+function parseTriggerConfig(raw: unknown, fallback: TriggerConfig): TriggerConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	return {
+		enabled: typeof source.enabled === "boolean" ? source.enabled : fallback.enabled,
+		absoluteCapTokens: Math.round(boundedNumber(source.absoluteCapTokens, 0, 10000000, fallback.absoluteCapTokens)),
+		overheadTokens: Math.round(boundedNumber(source.overheadTokens, 0, 10000000, fallback.overheadTokens)),
+		minBodyTokens: Math.round(boundedNumber(source.minBodyTokens, 0, 10000000, fallback.minBodyTokens)),
+		minGrowthTokens: Math.round(boundedNumber(source.minGrowthTokens, 0, 10000000, fallback.minGrowthTokens)),
+		requireProviderUsage: typeof source.requireProviderUsage === "boolean" ? source.requireProviderUsage : fallback.requireProviderUsage,
+	};
+}
+
+function parseReinjectConfig(raw: unknown, fallback: ReinjectConfig): ReinjectConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	const instructions = Array.isArray(source.standingInstructions)
+		? source.standingInstructions.filter((value): value is string => typeof value === "string" && value.trim().length > 0).slice(0, 50)
+		: fallback.standingInstructions;
+	const beadId = typeof source.beadId === "string" && source.beadId.trim().length > 0 ? source.beadId.trim() : fallback.beadId;
+	return {
+		enabled: typeof source.enabled === "boolean" ? source.enabled : fallback.enabled,
+		standingInstructions: instructions,
+		beadId,
+		perItemCapTokens: Math.round(boundedNumber(source.perItemCapTokens, 0, 100000, fallback.perItemCapTokens)),
+		totalCapTokens: Math.round(boundedNumber(source.totalCapTokens, 0, 1000000, fallback.totalCapTokens)),
+		fileSizeCapBytes: Math.round(boundedNumber(source.fileSizeCapBytes, 0, 100000000, fallback.fileSizeCapBytes)),
+		maxRecentFiles: Math.round(boundedNumber(source.maxRecentFiles, 0, 200, fallback.maxRecentFiles)),
+		maxSkills: Math.round(boundedNumber(source.maxSkills, 0, 200, fallback.maxSkills)),
+		maxNegativeItems: Math.round(boundedNumber(source.maxNegativeItems, 0, 1000, fallback.maxNegativeItems)),
+	};
+}
+
+function parseFailureConfig(raw: unknown, fallback: FailureConfig): FailureConfig {
+	const source = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+	const classes: FailureClass[] = ["provider-error", "no-progress", "inflated-result", "empty-result", "auth", "unknown-model", "aborted"];
+	const cooldownMsByClass: Partial<Record<FailureClass, number>> = { ...fallback.cooldownMsByClass };
+	const rawCooldown = source.cooldownMsByClass && typeof source.cooldownMsByClass === "object" && !Array.isArray(source.cooldownMsByClass) ? (source.cooldownMsByClass as Record<string, unknown>) : {};
+	for (const failureClass of classes) {
+		if (finiteNumber(rawCooldown[failureClass]) !== undefined) {
+			cooldownMsByClass[failureClass] = Math.round(boundedNumber(rawCooldown[failureClass], 0, 86400000, fallback.cooldownMsByClass[failureClass] ?? fallback.cooldownMs));
+		}
+	}
+	return {
+		enabled: typeof source.enabled === "boolean" ? source.enabled : fallback.enabled,
+		maxAttempts: Math.round(boundedNumber(source.maxAttempts, 1, 10, fallback.maxAttempts)),
+		maxNoProgressAttempts: Math.round(boundedNumber(source.maxNoProgressAttempts, 1, 20, fallback.maxNoProgressAttempts)),
+		minShrinkTokens: Math.round(boundedNumber(source.minShrinkTokens, 0, 1000000, fallback.minShrinkTokens)),
+		maxResultTokens: Math.round(boundedNumber(source.maxResultTokens, 0, 10000000, fallback.maxResultTokens)),
+		fallbackMaxChars: Math.round(boundedNumber(source.fallbackMaxChars, 200, 1000000, fallback.fallbackMaxChars)),
+		failClosedOnExhaustion: typeof source.failClosedOnExhaustion === "boolean" ? source.failClosedOnExhaustion : fallback.failClosedOnExhaustion,
+		cooldownMs: Math.round(boundedNumber(source.cooldownMs, 0, 86400000, fallback.cooldownMs)),
+		cooldownMsByClass,
+	};
+}
+
 function effectiveThreshold(config: PluginConfig, model: ExtensionContext["model"]): number {
 	if (!model) return config.threshold;
 	const exactKeys = [`${model.provider}/${model.id}`, model.id];
@@ -431,6 +521,9 @@ function parseConfig(raw: unknown, fallback: PluginConfig): PluginConfig {
 			(source as { prepareAhead?: unknown }).prepareAhead,
 			fallback.prepareAhead,
 		),
+		reinject: parseReinjectConfig((source as { reinject?: unknown }).reinject, fallback.reinject),
+		trigger: parseTriggerConfig((source as { trigger?: unknown }).trigger, fallback.trigger),
+		failure: parseFailureConfig((source as { failure?: unknown }).failure, fallback.failure),
 	};
 }
 
@@ -652,6 +745,34 @@ function withExactness(
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		notifySafe(input.ctx, `Exactness layer skipped (checkpoint kept as produced): ${message}`, "warning");
+		return result;
+	}
+}
+
+function withReinjection(
+	result: CompactedCheckpoint,
+	input: { ctx: ExtensionContext; snapshot: ReinjectSnapshot; reinject: ReinjectConfig },
+): CompactedCheckpoint {
+	try {
+		const built = buildReinjection(input.snapshot, input.reinject);
+		if (!built.text) return result;
+		const reinjectDetails = {
+			enabled: true,
+			totalEstimatedTokens: built.totalEstimatedTokens,
+			totalCapTokens: built.totalCapTokens,
+			perItemCapTokens: built.perItemCapTokens,
+			items: built.items.map((item) => ({ kind: item.kind, estimatedTokens: item.estimatedTokens, truncated: item.truncated, pathOnly: item.pathOnly })),
+			dropped: built.dropped,
+		};
+		const existing = result.details;
+		const details =
+			existing && typeof existing === "object"
+				? { ...(existing as Record<string, unknown>), reinject: reinjectDetails }
+				: { reinject: reinjectDetails };
+		return { ...result, summary: `${result.summary}\n\n${built.text}`, details };
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		notifySafe(input.ctx, `Live re-injection skipped (checkpoint kept as produced): ${message}`, "warning");
 		return result;
 	}
 }
@@ -955,6 +1076,133 @@ export default function (pi: ExtensionAPI) {
 		config: () => config.prepareAhead,
 		log: appendPrepareLedger,
 	});
+	/** Append-only evidence for every Phase 4 curation state transition (swarm-c6v4.6). */
+	const appendCuratorLedger = (record: BreakerEvent): void => {
+		try {
+			mkdirSync(dirname(CURATOR_LEDGER_FILE), { recursive: true });
+			appendFileSync(CURATOR_LEDGER_FILE, `${JSON.stringify(record)}\n`, "utf8");
+		} catch {
+			// The ledger is evidence, never a reason to break a turn.
+		}
+	};
+
+	const curatorBreaker = new ThrashBreaker({
+		config: { ...config.failure },
+		onEvent: appendCuratorLedger,
+	});
+	let breakerConfigured: FailureConfig = { ...config.failure, cooldownMsByClass: { ...config.failure.cooldownMsByClass } };
+
+	const syncBreakerConfig = (): void => {
+		const snapshot = JSON.stringify(config.failure);
+		if (snapshot !== JSON.stringify(breakerConfigured)) {
+			breakerConfigured = JSON.parse(snapshot) as FailureConfig;
+			curatorBreaker.configure(config.failure);
+		}
+	};
+
+	const recordCuratorFailure = (input: {
+		error?: unknown;
+		failureClass?: FailureClass;
+		attemptKey?: string;
+		detail?: string;
+		consumers?: readonly ContextConsumer[];
+	}): void => {
+		if (!config.failure.enabled) return;
+		syncBreakerConfig();
+		curatorBreaker.recordFailure({
+			failureClass: input.failureClass ?? classifyFailure(input.error),
+			attemptKey: input.attemptKey,
+			detail: input.detail,
+			consumers: input.consumers,
+		});
+	};
+
+	const noteCompactionSuccess = (tokensBeforeProvider: number): void => {
+		if (!config.failure.enabled) return;
+		syncBreakerConfig();
+		curatorBreaker.recordCompactionSuccess(tokensBeforeProvider);
+	};
+
+	const observeProviderTokens = (tokens: number, consumers?: readonly ContextConsumer[]): void => {
+		if (!config.failure.enabled) return;
+		syncBreakerConfig();
+		curatorBreaker.recordProviderObservation({ providerTokens: tokens, consumers });
+	};
+
+	const breakerAllowsAttempt = (): { allowed: boolean; reason: string; retryAtMs: number | null } => {
+		if (!config.failure.enabled) return { allowed: true, reason: "failure discipline disabled", retryAtMs: null };
+		syncBreakerConfig();
+		return curatorBreaker.allowAttempt();
+	};
+
+	/** Provider-anchored size per message role/tool, for naming the dominant consumer. */
+	const contextConsumers = (messages: readonly unknown[]): ContextConsumer[] => {
+		const byKind = new Map<string, number>();
+		for (const message of messages) {
+			const record = message && typeof message === "object" ? (message as Record<string, unknown>) : {};
+			const kind = typeof record.toolName === "string" ? `toolResult:${record.toolName}` : typeof record.role === "string" ? record.role : "message";
+			let tokens = 0;
+			try { tokens = Math.ceil(JSON.stringify(message).length / 4); } catch { tokens = 0; }
+			byKind.set(kind, (byKind.get(kind) ?? 0) + tokens);
+		}
+		return [...byKind.entries()].map(([kind, tokens]) => ({ kind, tokens }));
+	};
+
+	/**
+	 * Gather the live snapshot re-injection is built from, at compaction time.
+	 * Every field is re-derived from its store here (config re-read by the caller,
+	 * `bd show`, `git status`, file stats/reads); nothing is summarised from the
+	 * history being discarded, and a prepared candidate never carries this.
+	 */
+	const liveReinjectSnapshot = (
+		ctx: ExtensionContext,
+		messages: readonly unknown[],
+		fileOps: { readFiles: string[]; modifiedFiles: string[] },
+	): ReinjectSnapshot => {
+		const reinject = config.reinject;
+		let beadState: string | null = null;
+		if (reinject.beadId) {
+			try {
+				const raw = String(execFileSync("bd", ["show", reinject.beadId], { cwd: ctx.cwd, encoding: "utf8", timeout: 3000, maxBuffer: 200000 }));
+				beadState = raw.split("\n").map((line) => line.trim()).filter((line) => line.length > 0).slice(0, 12).join("\n") || null;
+			} catch { beadState = null; }
+		}
+		const goalState = beadState ? beadState.split("\n").filter((line) => /goal|objective/i.test(line)).join("\n") || null : null;
+		let gitStatus: string | null = null;
+		try {
+			const raw = String(execFileSync("git", ["status", "--short"], { cwd: ctx.cwd, encoding: "utf8", timeout: 3000, maxBuffer: 200000 })).trim();
+			gitStatus = raw.length > 0 ? raw : null;
+		} catch { gitStatus = null; }
+		let backgroundLanes: string[] = [];
+		try {
+			const raw = String(execFileSync("herdr", ["agent", "list"], { cwd: ctx.cwd, encoding: "utf8", timeout: 2000, maxBuffer: 200000 }));
+			backgroundLanes = raw.split("\n").map((line) => line.trim()).filter((line) => line.length > 0).slice(0, 20);
+		} catch { backgroundLanes = []; }
+		const recentFiles = [...fileOps.readFiles, ...fileOps.modifiedFiles.filter((path) => !fileOps.readFiles.includes(path))]
+			.slice(0, reinject.maxRecentFiles)
+			.map((path) => {
+				const resolved = isAbsolute(path) ? path : join(ctx.cwd, path);
+				try {
+					const stats = statSync(resolved);
+					if (stats.size > reinject.fileSizeCapBytes) return { path, sizeBytes: stats.size, content: null };
+					return { path, sizeBytes: stats.size, content: readFileSync(resolved, "utf8").slice(0, 20000) };
+				} catch { return { path, sizeBytes: null, content: null }; }
+			});
+		return {
+			standingInstructions: reinject.standingInstructions,
+			beadState,
+			goalState,
+			gitStatus,
+			backgroundLanes,
+			recentFiles,
+			skills: extractInvokedSkills(messages),
+			negativeState: {
+				alreadyRead: fileOps.readFiles,
+				alreadyTried: extractToolActions(messages),
+				alreadyRuledOut: extractRuledOutLines(messages),
+			},
+		};
+	};
 
 	/**
 	 * Hash of the auth material a summary call would use. Only the digest is kept:
@@ -1348,6 +1596,33 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	/**
+	 * Trigger tokens for one usage observation (Phase 4, item 17). Disabled:
+	 * the plain percentage of the window, byte-identical to earlier phases.
+	 * Enabled: `evaluateTrigger` — min(percentage, absolute cap) with the
+	 * overhead-aware floor, judged on provider-reported tokens.
+	 */
+	const triggerTokensForUsage = (
+		ctx: ExtensionContext,
+		usage: { tokens: number; contextWindow: number },
+		currentTokens: number = usage.tokens,
+	): number => {
+		const percent = thresholdFor(ctx.model, ctx);
+		if (!config.trigger.enabled) return usage.contextWindow * (percent / 100);
+		return evaluateTrigger({
+			percent,
+			contextWindow: usage.contextWindow,
+			providerTokens: usage.tokens,
+			currentTokens,
+			absoluteCapTokens: config.trigger.absoluteCapTokens,
+			overheadTokens: config.trigger.overheadTokens,
+			minBodyTokens: config.trigger.minBodyTokens,
+			prefixTokens: config.trigger.overheadTokens > 0 ? config.trigger.overheadTokens : undefined,
+			minGrowthTokens: config.trigger.minGrowthTokens,
+			requireProviderUsage: config.trigger.requireProviderUsage,
+		}).triggerTokens;
+	};
+
+	/**
 	 * Resolve the model + effort Pi's compact() should summarise with.
 	 *
 	 * Unconfigured (the default) returns the session pair untouched, so the
@@ -1554,6 +1829,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_start", (_event, ctx) => {
 		prepareAhead.resetSession();
+		curatorBreaker.resetSession();
 		sessionGeneration++;
 		lastStatus = undefined;
 		setStatus(ctx, undefined);
@@ -1562,6 +1838,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("session_shutdown", () => {
 		prepareAhead.destroy();
+		curatorBreaker.resetSession();
 		sessionGeneration++;
 	});
 
@@ -1570,6 +1847,8 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_compact", (_event, ctx) => {
+		const usage = getValidUsage(ctx);
+		if (usage) observeProviderTokens(usage.tokens, []);
 		setStatusOnce(ctx, undefined);
 	});
 
@@ -1778,7 +2057,11 @@ export default function (pi: ExtensionAPI) {
 			Array.isArray(event.entries) &&
 			event.entries.some((entry) => entry.type === "compaction");
 
-		if (percent < threshold) {
+		const triggerTokens = triggerTokensForUsage(ctx, usage);
+		const overTrigger = usage.tokens >= triggerTokens;
+		observeProviderTokens(usage.tokens, contextConsumers(liveMessages ?? event.context?.contextEntries?.flatMap((entry) => entry.messages) ?? []));
+
+		if (!overTrigger) {
 			// ---- Phase 3: prepare the NEXT summary inside the margin below the trigger ----
 			// This is a read-only boundary: the candidate is produced from a COPY of the
 			// request and nothing is written to the session or the live prefix. At the
@@ -1793,7 +2076,7 @@ export default function (pi: ExtensionAPI) {
 				ctx.model &&
 				event.context?.contextEntries &&
 				liveMessages &&
-				percent >= threshold - margin
+				usage.tokens >= triggerTokens - (margin / 100) * usage.contextWindow
 			) {
 				const key = modelKey(ctx.model) ?? "";
 				const compaction = readPiCompaction(pi);
@@ -1846,8 +2129,6 @@ export default function (pi: ExtensionAPI) {
 		const isPersistedEntry = ctx.sessionManager?.getEntry
 			? (id: string) => ctx.sessionManager.getEntry(id) !== undefined
 			: undefined;
-		const triggerTokens = usage.contextWindow * (threshold / 100);
-
 		// ---- Phase 3: decide a prepared candidate BEFORE any other boundary action ----
 		// One pure computation, reused by the mask and summary paths below. A candidate
 		// is spliced only here, at a real compaction boundary, never from the margin hook.
@@ -1865,7 +2146,13 @@ export default function (pi: ExtensionAPI) {
 			config.prepareAhead.enabled && preparation && liveMessages
 				? await takePreparedCandidate(ctx, liveMessages, event.context.contextEntries)
 				: undefined;
-		if (spliced) {
+		const splicedVerdict = spliced && config.failure.enabled
+			? evaluateShrink({ tokensBefore: usage.tokens, summaryText: spliced.summary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens })
+			: undefined;
+		if (splicedVerdict && !splicedVerdict.ok) {
+			recordCuratorFailure({ failureClass: splicedVerdict.inflated ? "inflated-result" : "no-progress", detail: splicedVerdict.reason, consumers: contextConsumers((liveMessages ?? spliced?.regionMessages ?? []) as readonly unknown[]) });
+			notifySafe(ctx, "Prepared summary aborted: " + splicedVerdict.reason + ". Making a fresh summary.", "warning");
+		} else if (spliced) {
 			const base: CompactedCheckpoint = {
 				summary: spliced.summary,
 				firstKeptEntryId: spliced.firstKeptEntryId,
@@ -1873,12 +2160,16 @@ export default function (pi: ExtensionAPI) {
 				usage: spliced.rawUsage as CompactedCheckpoint["usage"],
 				details: spliced.fileOps,
 			};
-			const checkpoint = withExactness(base, {
+			let checkpoint = withExactness(base, {
 				messages: spliced.regionMessages,
 				firstKeptEntryId: spliced.firstKeptEntryId,
 				ctx,
 				exactness: config.exactness,
 			});
+			if (config.reinject.enabled) {
+				checkpoint = withReinjection(checkpoint, { ctx, snapshot: liveReinjectSnapshot(ctx, liveMessages ?? spliced.regionMessages, spliced.fileOps), reinject: config.reinject });
+			}
+			noteCompactionSuccess(usage.tokens);
 			setStatusOnce(
 				ctx,
 				`prepared summary spliced · ${spliced.durationMs}ms early · context ${percent.toFixed(0)}%`,
@@ -1938,6 +2229,24 @@ export default function (pi: ExtensionAPI) {
 		const gen = sessionGeneration;
 		// Capture signal before awaiting: Pi's ctx.signal getter throws if the session reloads/disposes mid-flight.
 		const signal = ctx.signal;
+		const timing = classifyCompactionTiming({ currentTokens: usage.tokens, triggerTokens, contextWindow: usage.contextWindow, completed: outcome === "completed", willContinue });
+		if (config.trigger.enabled && timing.timing === "defer") {
+			setStatusOnce(ctx, "compact before next prompt", "warning");
+			return;
+		}
+		const attemptKey = "turn_end:" + sessionGeneration + ":" + String(event.turnIndex ?? "unknown") + ":" + preparation.firstKeptEntryId;
+		if (config.failure.enabled) {
+			const gate = breakerAllowsAttempt();
+			if (!gate.allowed) {
+				setStatusOnce(ctx, "thrash breaker open", "error");
+				notifySafe(ctx, "Auto-compact paused: " + gate.reason + ". Continuing uncompacted.", "warning");
+				return;
+			}
+			if (!curatorBreaker.claimAttemptKey(attemptKey)) {
+				setStatusOnce(ctx, "duplicate compaction attempt ignored", "warning");
+				return;
+			}
+		}
 		setStatusOnce(
 			ctx,
 			`context ${percent.toFixed(0)}% · compacting before next turn`,
@@ -1955,7 +2264,7 @@ export default function (pi: ExtensionAPI) {
 			const summarizerConfigured =
 				summarizerOverride.model !== undefined || summarizerOverride.thinking !== undefined;
 			const summarizer = summarizerConfigured ? resolveSummarizer(ctx) : undefined;
-			const result = summarizer
+			const produceOnce = async (): Promise<CompactedCheckpoint> => summarizer
 				? await compact(
 						effectivePreparation,
 						summarizer.model,
@@ -1982,7 +2291,7 @@ export default function (pi: ExtensionAPI) {
 					)
 					: await compact(
 							effectivePreparation,
-							ctx.model,
+							ctx.model!,
 							undefined,
 							undefined,
 							undefined,
@@ -1997,16 +2306,58 @@ export default function (pi: ExtensionAPI) {
 							undefined,
 							readPiRetryPolicy(pi),
 					);
+			let result: CompactedCheckpoint | undefined;
+			let lastCompactionError: unknown;
+			const attemptLimit = config.failure.enabled ? Math.max(1, Math.floor(config.failure.maxAttempts) || 1) : 1;
+			for (let attempt = 1; attempt <= attemptLimit; attempt++) {
+				try {
+					result = await produceOnce();
+					lastCompactionError = undefined;
+					break;
+				} catch (attemptError) {
+					lastCompactionError = attemptError;
+					if (attempt < attemptLimit) {
+						recordCuratorFailure({ error: attemptError, attemptKey: attemptKey + ":attempt" + attempt, consumers: contextConsumers((liveMessages ?? preparation.messagesToSummarize) as readonly unknown[]) });
+					}
+				}
+			}
+			if (!result) throw lastCompactionError instanceof Error ? lastCompactionError : new Error("compaction produced no checkpoint");
 			if (gen !== sessionGeneration || signal?.aborted) {
 				return;
 			}
 			setStatusOnce(ctx, undefined);
-			const checkpoint = withExactness(result, {
+			let acceptedResult = result;
+			if (config.failure.enabled) {
+				const verdict = evaluateShrink({ tokensBefore: usage.tokens, summaryText: result.summary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens });
+				if (!verdict.ok) {
+					recordCuratorFailure({ failureClass: verdict.inflated ? "inflated-result" : "no-progress", attemptKey: attemptKey + ":shrink", detail: verdict.reason, consumers: contextConsumers((liveMessages ?? preparation.messagesToSummarize) as readonly unknown[]) });
+					if (config.failure.failClosedOnExhaustion) {
+						setStatusOnce(ctx, "mid-run compact failed", "error");
+						notifySafe(ctx, "Mid-run auto-compact aborted and fail-closed: " + verdict.reason + ".", "error");
+						return;
+					}
+					const fallbackSummary = deterministicFallbackSummary(extractMessageLines(preparation.messagesToSummarize as readonly unknown[]), { maxChars: config.failure.fallbackMaxChars, reason: verdict.reason });
+					const fallbackVerdict = evaluateShrink({ tokensBefore: usage.tokens, summaryText: fallbackSummary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens });
+					if (!fallbackVerdict.ok) {
+						setStatusOnce(ctx, "mid-run compact failed", "error");
+						notifySafe(ctx, "Mid-run auto-compact aborted: " + verdict.reason + "; deterministic fallback also failed (" + fallbackVerdict.reason + "). Continuing without compaction.", "warning");
+						return;
+					}
+					acceptedResult = { ...result, summary: fallbackSummary };
+				}
+			}
+			let checkpoint = withExactness(acceptedResult, {
 				messages: preparation.messagesToSummarize,
 				firstKeptEntryId: result.firstKeptEntryId,
 				ctx,
 				exactness: config.exactness,
 			});
+			if (config.reinject.enabled) {
+				const modifiedFiles = [...(effectivePreparation.fileOps?.edited ?? []), ...(effectivePreparation.fileOps?.written ?? [])];
+				const modifiedSet = new Set(modifiedFiles);
+				checkpoint = withReinjection(checkpoint, { ctx, snapshot: liveReinjectSnapshot(ctx, liveMessages ?? preparation.messagesToSummarize, { readFiles: [...(effectivePreparation.fileOps?.read ?? [])].filter((path) => !modifiedSet.has(path)), modifiedFiles }), reinject: config.reinject });
+			}
+			noteCompactionSuccess(usage.tokens);
 			return {
 				entries: [
 					...(event.entries ?? []),
@@ -2025,12 +2376,13 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			const message = error instanceof Error ? error.message : String(error);
+			recordCuratorFailure({ error, attemptKey: attemptKey + ":final", consumers: contextConsumers((liveMessages ?? preparation.messagesToSummarize) as readonly unknown[]) });
 			setStatusOnce(ctx, "mid-run compact failed", "error");
-			notifySafe(
-				ctx,
-				`Mid-run auto-compact failed: ${message}. Continuing without compaction.`,
-				"warning",
-			);
+			if (config.failure.enabled && config.failure.failClosedOnExhaustion) {
+				notifySafe(ctx, "Mid-run auto-compact failed and fail-closed: " + message + ".", "error");
+			} else {
+				notifySafe(ctx, "Mid-run auto-compact failed: " + message + ". Continuing without compaction.", "warning");
+			}
 			return;
 		}
 	});
@@ -2050,8 +2402,27 @@ export default function (pi: ExtensionAPI) {
 		const summarizerOverride = effectiveSummarizer(config, ctx.model);
 		const summarizerConfigured =
 			summarizerOverride.model !== undefined || summarizerOverride.thinking !== undefined;
-		if (!config.exactness.enabled && !summarizerConfigured) return;
+		if (!config.exactness.enabled && !summarizerConfigured && !config.reinject.enabled && !config.failure.enabled) return;
+		const sbcAttemptKey = "session_before_compact:" + sessionGeneration + ":" + preparation.firstKeptEntryId + ":" + String(preparation.tokensBefore);
 		try {
+			if (config.failure.enabled) {
+				const gate = breakerAllowsAttempt();
+				if (!gate.allowed) {
+					if (summarizerConfigured) {
+						notifySafe(ctx, "Configured summarizer blocked by thrash breaker, compaction cancelled: " + gate.reason, "error");
+						return { cancel: true };
+					}
+					notifySafe(ctx, "Compaction paused by thrash breaker: " + gate.reason + ". Pi compacts normally.", "warning");
+					return;
+				}
+				if (!curatorBreaker.claimAttemptKey(sbcAttemptKey)) {
+					if (summarizerConfigured) {
+						notifySafe(ctx, "Configured summarizer duplicate compaction attempt cancelled: " + sbcAttemptKey, "error");
+						return { cancel: true };
+					}
+					return;
+				}
+			}
 			// swarm-rk68 ⊕ swarm-c6v4.5: a configured summarizer routes through
 			// compact() with the resolved pair (summariseNow cannot accept one),
 			// and resolveSummarizer throwing on an unknown model lands in the
@@ -2107,19 +2478,52 @@ export default function (pi: ExtensionAPI) {
 							undefined,
 							readPiRetryPolicy(pi),
 					);
-			const checkpoint = withExactness(result, {
+			let acceptedResult = result;
+			if (config.failure.enabled) {
+				const verdict = evaluateShrink({ tokensBefore: preparation.tokensBefore, summaryText: result.summary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens });
+				if (!verdict.ok) {
+					recordCuratorFailure({ failureClass: verdict.inflated ? "inflated-result" : "no-progress", attemptKey: sbcAttemptKey + ":shrink", detail: verdict.reason, consumers: contextConsumers((liveMessages ?? preparation.messagesToSummarize) as readonly unknown[]) });
+					if (config.failure.failClosedOnExhaustion) {
+						notifySafe(ctx, "Compaction aborted and fail-closed: " + verdict.reason + ". Compaction cancelled.", "error");
+						return { cancel: true };
+					}
+					const fallbackSummary = deterministicFallbackSummary(extractMessageLines(preparation.messagesToSummarize as readonly unknown[]), { maxChars: config.failure.fallbackMaxChars, reason: verdict.reason });
+					const fallbackVerdict = evaluateShrink({ tokensBefore: preparation.tokensBefore, summaryText: fallbackSummary, minShrinkTokens: config.failure.minShrinkTokens, maxResultTokens: config.failure.maxResultTokens });
+					if (!fallbackVerdict.ok) {
+						if (summarizerConfigured) {
+							notifySafe(ctx, "Configured summarizer result aborted: " + verdict.reason + "; deterministic fallback also failed. Compaction cancelled.", "error");
+							return { cancel: true };
+						}
+						notifySafe(ctx, "Compaction aborted: " + verdict.reason + "; deterministic fallback also failed. Pi compacts normally.", "warning");
+						return;
+					}
+					acceptedResult = { ...result, summary: fallbackSummary };
+				}
+			}
+			let checkpoint = withExactness(acceptedResult, {
 				messages: preparation.messagesToSummarize,
 				firstKeptEntryId: result.firstKeptEntryId,
 				ctx,
 				exactness: config.exactness,
 			});
+			if (config.reinject.enabled) {
+				const modifiedFiles = [...(preparation.fileOps?.edited ?? []), ...(preparation.fileOps?.written ?? [])];
+				const modifiedSet = new Set(modifiedFiles);
+				checkpoint = withReinjection(checkpoint, { ctx, snapshot: liveReinjectSnapshot(ctx, liveMessages ?? preparation.messagesToSummarize, { readFiles: [...(preparation.fileOps?.read ?? [])].filter((path) => !modifiedSet.has(path)), modifiedFiles }), reinject: config.reinject });
+			}
+			noteCompactionSuccess(preparation.tokensBefore);
 			return { compaction: checkpoint };
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
+			recordCuratorFailure({ error, attemptKey: sbcAttemptKey, consumers: contextConsumers(preparation.messagesToSummarize as readonly unknown[]) });
 			if (summarizerConfigured) {
 				// A configured summarizer that cannot be used must fail loudly,
 				// never silently fall back to the session model (swarm-rk68).
 				notifySafe(ctx, `Configured summarizer failed, compaction cancelled: ${message}`, "error");
+				return { cancel: true };
+			}
+			if (config.failure.enabled && config.failure.failClosedOnExhaustion) {
+				notifySafe(ctx, "Compaction failed and fail-closed, compaction cancelled: " + message, "error");
 				return { cancel: true };
 			}
 			notifySafe(ctx, `Exactness layer stood down, Pi compacts normally: ${message}`, "warning");
@@ -2175,8 +2579,7 @@ export default function (pi: ExtensionAPI) {
 		if (!masking.enabled) return;
 		const usage = getValidUsage(ctx);
 		if (!usage) return;
-		const threshold = thresholdFor(ctx.model, ctx);
-		const triggerTokens = usage.contextWindow * (threshold / 100);
+		const triggerTokens = triggerTokensForUsage(ctx, usage);
 		if (usage.tokens < triggerTokens) return;
 		const projection = ctx.sessionManager?.buildSessionProjection?.();
 		if (!projection) return;
@@ -2208,8 +2611,8 @@ export default function (pi: ExtensionAPI) {
 			return;
 		}
 		const percent = (usage.tokens / usage.contextWindow) * 100;
-		const threshold = thresholdFor(ctx.model, ctx);
-		if (percent < threshold) {
+		const triggerTokens = triggerTokensForUsage(ctx, usage);
+		if (usage.tokens < triggerTokens) {
 			setStatusOnce(ctx, undefined);
 			return;
 		}
@@ -2293,9 +2696,13 @@ export default function (pi: ExtensionAPI) {
 			if (head === "reset") {
 				config.summariser = { ...DEFAULT_SUMMARISER_CONFIG };
 				config.prepareAhead = { ...DEFAULT_PREPARE_AHEAD_CONFIG };
-				writeConfig({ summariser: config.summariser, prepareAhead: config.prepareAhead });
+				config.reinject = { ...DEFAULT_REINJECT_CONFIG, standingInstructions: [] };
+				config.trigger = { ...DEFAULT_TRIGGER_CONFIG };
+				config.failure = { ...DEFAULT_FAILURE_CONFIG, cooldownMsByClass: { ...DEFAULT_FAILURE_CONFIG.cooldownMsByClass } };
+				writeConfig({ summariser: config.summariser, prepareAhead: config.prepareAhead, reinject: config.reinject, trigger: config.trigger, failure: config.failure });
 				config = loadConfig(config);
-				ctx.ui.notify("Summariser and prepare-ahead config reset to defaults", "info");
+				curatorBreaker.resetSession();
+				ctx.ui.notify("Summariser, prepare-ahead and Phase 4 config reset to defaults", "info");
 				return;
 			}
 			const cap = triggerWindowCap(ctx.model, ctx);
@@ -2306,6 +2713,8 @@ export default function (pi: ExtensionAPI) {
 				cap
 					? `aux window: ${cap.reason ?? "fits"}${cap.capped ? ` → live trigger ${cap.threshold}%` : ""}${cap.auxUsable ? "" : " (lane fallback)"}`
 					: "aux window: not configured",
+				`phase4 reinject ${config.reinject.enabled ? "ON" : "off"} · trigger ${config.trigger.enabled ? "ON" : "off"} · failure ${config.failure.enabled ? "ON" : "off"}`,
+				`curator breaker ${curatorBreaker.describe()} · ledger ${CURATOR_LEDGER_FILE}`,
 				`prepare-ahead ${config.prepareAhead.enabled ? "ON" : "off"} · margin ${config.prepareAhead.marginPercent}% · budget ${config.prepareAhead.maxDiscarded} discarded`,
 				`${stats.prepared} prepared · ${stats.spliced} spliced · ${stats.discarded} discarded · ${stats.failed} failed · in flight ${stats.inFlight ? "yes" : "no"}${stats.budgetExhausted ? " · BUDGET EXHAUSTED" : ""}`,
 				stats.discarded > 0
@@ -2338,8 +2747,7 @@ export default function (pi: ExtensionAPI) {
 		const projected =
 			usage.tokens +
 			estimateTokens({ role: "user", content, timestamp: Date.now() });
-		const threshold = thresholdFor(ctx.model, ctx);
-		if (projected < usage.contextWindow * (threshold / 100))
+		if (projected < triggerTokensForUsage(ctx, usage, projected))
 			return { action: "continue" };
 
 		const gen = sessionGeneration;

@@ -348,6 +348,60 @@ input would move the prefix and lose the cache hit. Masking of KEPT entries stil
 applies. The mask ledger records `summariserEdits: 0` rather than claiming edits the
 summariser never saw.
 
+## Phase 4: live re-injection, trigger arithmetic and failure discipline (opt-in)
+
+Three config blocks in `pi-auto-compact.json` — `reinject`, `trigger` and
+`failure` — each default to `enabled: false`. Unset, behaviour is byte-identical
+to Phase 3 + rk68: the cache-identical summariser path when no summariser is
+configured, the configured-summariser routing (unknown configured model fails
+loudly, never silently falls back) when one is, and the plain per-model
+percentage trigger. Per-model thresholds stay in `modelThresholds`; no model
+name or family is special-cased or defaulted in code, and nothing is imposed
+fleet-wide by a code default. `/compact-summary` prints the three switches
+and the breaker state; `/compact-summary reset` restores all three blocks to
+their disabled defaults.
+
+### Live re-injection (item 16)
+
+Anything with a live source of truth is RE-DERIVED at compaction time, never
+summarised from history: standing instructions (config), bead/goal state
+(`bd show` for the configured `beadId`), fresh `git status`, live background
+agents, bounded recent files, and invoked skills. Negative state is part of
+the snapshot — already-read, already-tried and already-ruled-out — so a
+compacted lane does not re-read what it read or re-do work it ruled out. The
+block is bounded and deterministic (per-item cap, total cap, fixed order,
+duplicates removed); a recent file above `fileSizeCapBytes` is path-only and
+its content never enters the block. A prepared-ahead candidate never carries
+re-injection: the snapshot is gathered at splice/compaction time from the
+stores as they are then. Standing constraints live outside compactible history
+(in the config file), not inside the summary.
+
+### Trigger arithmetic (item 17)
+
+With `trigger.enabled`, the effective trigger is
+`min(percentage threshold, absoluteCapTokens)` — on a ~1M-token window a
+configured absolute cap picks the sane bound, and on a small window a large
+cap never raises the trigger above the percentage. An overhead-aware floor
+(`overheadTokens + minBodyTokens`) stops the fixed system+tools+instructions
+cost from making post-compaction refill inevitable, and `minGrowthTokens`
+accounts for body-after-prefix growth. Provider-reported usage anchors the
+decision (`requireProviderUsage` refuses a heuristic-only estimate); timing
+prefers post-turn / task-boundary / idle / cache-edge moments, reserving
+immediate compaction for hard pressure.
+
+### Failure discipline (item 18)
+
+With `failure.enabled`, a summary that does not shrink the context or is
+inflated is ABORTED rather than checkpointed, and the graded ladder decides
+the next rung: aux -> main one-shot -> deterministic fallback -> fail-closed
+or warn-and-continue-uncompacted (configurable). Retries are bounded
+(`maxAttempts`) with once-only attempt keys; the thrash circuit-breaker stops
+repeated no-progress compaction, cools down per failure class, and surfaces
+the dominant context consumer by name. Anti-thrash is judged on
+provider-reported tokens, compaction reads the current pin secret for its
+auth fingerprint, and every transition is appended to
+`pi-auto-compact-curator-ledger.jsonl` and reported by `/compact-summary`.
+
 ## Development
 
 ```bash

@@ -557,3 +557,110 @@ before.
 hit the token cap again; nothing else depended on this block, whose default is
 empty.
 
+## 2026-12-11 — Phase 4: live re-injection, trigger arithmetic, failure discipline (swarm-c6v4.6)
+
+**Problem.** Three gaps remained after Phase 3. (1) Facts with a live source of
+truth (standing instructions, bead/goal state, git status, background lanes,
+recent files, invoked skills) were only ever summarised from history, so they
+were stale the moment the summary was written — and without negative state
+(already-read / already-tried / already-ruled-out) a compacted lane re-reads
+what it read and re-does work it ruled out. (2) A percentage-only trigger
+drifts to a nonsense absolute on a ~1M-token window (40% is 400k tokens of
+largely-dead history), and a trigger below the fixed system+tools+instructions
+overhead makes post-compaction refill inevitable by construction. (3) A
+compaction that does not shrink the context, or whose result is inflated, was
+still checkpointed; repeated no-progress compaction had no circuit-breaker,
+no dominant-consumer surfacing, and no bounded retry/warn discipline.
+
+**Change.** Three new pure curator modules wired opt-in into
+`extensions/auto-compact.ts` behind three config blocks (`reinject`,
+`trigger`, `failure`), all disabled by default. Unset behaviour is
+byte-identical to `27cf35b`: the c6v4.5 cache-identical path when no
+summariser is configured, the rk68 configured-summariser routing when one is
+(unknown configured model still fails loudly, never silently falls back), and
+the plain per-model percentage trigger (`modelThresholds` stay config).
+
+1. *Re-injection (item 16).* `curator/reinject.ts` builds a bounded,
+   deterministic block (per-item cap, total cap, fixed order, dedupe) from a
+   live snapshot gathered at compaction/splice time only: standing
+   instructions from config, `bd show` state for the configured beadId, fresh
+   `git status --short`, live background agents, bounded recent files
+   (path-only above `fileSizeCapBytes`; oversized content never enters the
+   block), invoked skills extracted from live messages, and negative state
+   (already-read from fileOps, already-tried from tool calls, already-ruled-out
+   lines). Appended after the model text, details recorded under
+   `details.reinject`. A prepared-ahead candidate never carries it.
+2. *Trigger arithmetic (item 17).* `curator/trigger.ts`:
+   `trigger = min(percentage, absoluteCapTokens)` with an overhead-aware
+   floor (`overheadTokens + minBodyTokens`) so refill cannot be inevitable,
+   body-after-prefix growth accounting (`minGrowthTokens`), a
+   provider-usage anchor (`requireProviderUsage` refuses heuristic-only
+   estimates), and timing classification preferring post-turn / task-boundary /
+   idle / cache-edge moments, reserving immediate compaction for hard pressure.
+   The extension's `triggerTokensForUsage` applies it at `turn_end`,
+   `tool_call`, `agent_before_settle` and the `input` preflight only when
+   `trigger.enabled`; per-model percentages remain config.
+3. *Failure discipline (item 18).* `curator/failure.ts`: must-shrink /
+   inflated-result verdicts (`evaluateShrink`, judged on provider-reported
+   tokens where available), a graded ladder (aux -> main one-shot ->
+   deterministic fallback -> fail-closed or warn-and-continue, configurable),
+   bounded retries (`maxAttempts`) with once-only attempt keys, class-specific
+   cooldowns, and a thrash circuit-breaker that stops repeated no-progress
+   compaction and surfaces the dominant context consumer by name. Wired around
+   fresh `turn_end`, spliced-candidate and `session_before_compact` summary
+   production; every transition is appended to
+   `pi-auto-compact-curator-ledger.jsonl` and reported by `/compact-summary`
+   (which also prints the three switches and gained a `reset` that restores
+   all three blocks disabled and resets the breaker). Compaction continues to
+   read the current pin secret via the existing auth fingerprint (digest only).
+
+**Why this shape.** Everything new sits behind the existing config surface with
+the same opt-in pattern as rk68/Phase 3, because fleet-wide default-on was not
+authorised for this bead and a code default would impose it silently. Rejected:
+(a) carrying re-injection inside a prepared candidate — it would be a summary
+of a live store, stale by splice time, which is the defect item 16 exists to
+remove; (b) percentage-only triggers with a larger default — the drift is
+structural at ~1M windows, not a tuning error; (c) heuristic token estimates
+for anti-thrash — only provider-reported tokens can prove a compaction did
+not shrink anything; (d) unbounded retries — bounded retry then visible
+warn-and-continue preserves the swarm-7eb2 lesson that a failed compaction
+must never abort the run. No new provider, no hardcoded model names.
+
+**Tested against.** Baseline on `27cf35b`: typecheck rc=0, `npm test` 204 pass.
+Final tree: typecheck rc=0; `npm test` **228 pass / 0 fail** (204 + 18 pure
+arms in `test/curator-phase4.ts` + 6 extension-level arms in `test/smoke.ts`).
+Pure arms force: trigger at ~1M (absolute cap wins) and small window
+(percentage wins, cap never raises it), overhead floor, provider-anchor
+refusal, body-after-prefix growth gate, timing classes; reinject per-item/total
+caps, path-only above the size cap with content absent, negative state
+present, live re-derivation (changed snapshot wins, byte-identical repeat);
+failure inflated-by-size/by-cap, provider no-progress, ladder order,
+deterministic fallback dedupe/budget, dominant-consumer naming, breaker trip
+with cooldown expiry, once-only keys, defaults disabled. Smoke arms drive the
+real wiring: inflated abort + fallback-over-cap warn-continue, bounded retry
+(2 calls, ledger keys present) and second-attempt recovery, breaker trip
+naming `toolResult:bash` and pausing the third attempt, reinject at
+compaction with a live file mutated mid-summary winning, trigger firing at
+250k on a 1M window under a 200k cap while the 33k overhead floor holds a
+25k/50k small window, and `/compact-summary` reporting the switches/breaker.
+Red-proof: a `27cf35b` archive plus only the new `test/smoke.ts` gives
+`node --test test/smoke.ts` rc=1, **44 pass / 6 fail** — exactly the six
+Phase 4 arms fail (inflated, bounded-retry, thrash breaker, reinject, trigger,
+/compact-summary), thrash-breaker and trigger included; the pure
+`test/curator-phase4.ts` against the same base tree fails at load (rc=1,
+missing `DEFAULT_FAILURE_CONFIG` export), so the smoke arms carry the
+behavioural red-proof and the pure file's base failure is load-level, stated
+as such.
+
+**Not done, and stated as such.** No live install under `~/.pi/agent`, no
+push anywhere, no real-provider end-to-end, no fleet enablement: the leader
+verifies the commit, lands, installs and decides enablement per the bead. The
+aux rung of the ladder is planned/recorded (`planFailureLadder`) and the
+existing aux-window feasibility path is untouched; live-source gathering is
+best-effort per store (a failing `bd`/`git`/`herdr` probe yields an empty
+field, never a broken compaction).
+
+**If reverted.** Summaries return to the exact `27cf35b` behaviour — no live
+re-injection, percentage-only triggers, single-attempt summary production with
+no shrink verdicts or breaker — and nothing else depended on these blocks,
+whose defaults are all disabled.

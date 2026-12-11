@@ -1516,3 +1516,338 @@ test("turn_end preserves cumulative readFiles and modifiedFiles across fromHook 
 		rmSync(SETTINGS_FILE, { force: true });
 	}
 });
+
+// --- Phase 4 (swarm-c6v4.6): forced extension-level arms --------------------
+// Pure arms live in test/curator-phase4.ts; these drive the real turn_end and
+// /compact-summary wiring with forced windows, caps and provider failures.
+
+function phase4Stream(text: string, calls: { count: number }) {
+	return () => {
+		calls.count += 1;
+		const stream = createAssistantMessageEventStream();
+		const msg = makeAssistantResponse(text);
+		stream.push({ type: "start", partial: msg });
+		stream.push({ type: "done", reason: "stop", message: msg });
+		return stream;
+	};
+}
+
+function phase4Entries() {
+	return makeBoundaryContextEntries([
+		{ id: "e1", role: "user", text: "old prompt " + "a".repeat(20_000) },
+		{ id: "e2", role: "assistant", text: "old answer" },
+		{ id: "e3", role: "user", text: "keep turn " + "b".repeat(4_000) },
+		{ id: "e4", role: "assistant", text: "calling tool", toolCallId: "c1" },
+		{ id: "e5", role: "toolResult", text: "tool output", toolCallId: "c1" },
+	]);
+}
+
+async function phase4Turn(pi: any, ctx: any, turnIndex: number, contextEntries: any = phase4Entries()) {
+	const [res] = await pi.fireTurnEnd(ctx, {
+		outcome: "completed",
+		turnIndex,
+		toolResults: [{ role: "toolResult" }],
+		entries: [],
+		context: { contextEntries, pendingMessages: [] },
+	});
+	return res;
+}
+
+test("phase4 failure: inflated summary aborts; fallback over cap warns and continues uncompacted (swarm-c6v4.6)", async () => {
+	writeConfig({
+		threshold: 78,
+		failure: { enabled: true, maxAttempts: 1, maxResultTokens: 100, fallbackMaxChars: 8_000, failClosedOnExhaustion: false },
+	});
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 }, retry: { enabled: false } });
+	try {
+		const pi = install(makePi());
+		const calls = { count: 0 };
+		const h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			streamSimple: phase4Stream("x".repeat(12_000), calls),
+		});
+		const res = await phase4Turn(pi, h.ctx, 1);
+		assert.equal(res, undefined, "inflated result is aborted, not checkpointed");
+		assert.equal(calls.count, 1, "a shrink verdict does not burn extra summary calls");
+		assert.equal(h.statuses.at(-1), "mid-run compact failed");
+		assert.match(h.notifies.at(-1)!.text, /inflated result/);
+		assert.match(h.notifies.at(-1)!.text, /deterministic fallback also failed/);
+		assert.match(h.notifies.at(-1)!.text, /Continuing without compaction/);
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("phase4 failure: bounded retry then warn-and-continue-uncompacted; second attempt may recover (swarm-c6v4.6)", async () => {
+	writeConfig({
+		threshold: 78,
+		failure: { enabled: true, maxAttempts: 2, maxNoProgressAttempts: 10, failClosedOnExhaustion: false },
+	});
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 }, retry: { enabled: false } });
+	try {
+		const pi = install(makePi());
+		let calls = 0;
+		const h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			streamSimple: () => {
+				calls += 1;
+				throw new Error("summary backend down");
+			},
+		});
+		const res = await phase4Turn(pi, h.ctx, 1);
+		assert.equal(res, undefined, "exhausted retries continue uncompacted");
+		assert.equal(calls, 2, "exactly maxAttempts summary calls at one boundary");
+		assert.match(h.notifies.at(-1)!.text, /Mid-run auto-compact failed: summary backend down\. Continuing without compaction\./);
+		const ledgerFile = join(agentDir, "pi-auto-compact-curator-ledger.jsonl");
+		assert.ok(existsSync(ledgerFile), "breaker transitions are recorded in the curator ledger");
+		const ledger = readFileSync(ledgerFile, "utf8");
+		assert.match(ledger, /"failureClass":"provider-error"/);
+		assert.match(ledger, /:attempt1/, "the retry rung is observable with its attempt key");
+		assert.match(ledger, /:final/, "the exhaustion rung is observable with its attempt key");
+
+		const pi2 = install(makePi());
+		let calls2 = 0;
+		const h2 = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			streamSimple: () => {
+				calls2 += 1;
+				if (calls2 === 1) throw new Error("summary backend down");
+				const stream = createAssistantMessageEventStream();
+				const msg = makeAssistantResponse("Recovered summary");
+				stream.push({ type: "start", partial: msg });
+				stream.push({ type: "done", reason: "stop", message: msg });
+				return stream;
+			},
+		});
+		const recovered = await phase4Turn(pi2, h2.ctx, 9);
+		assert.equal(calls2, 2, "one failed attempt, one successful retry");
+		assert.equal(recovered.entries[0].type, "compaction", "recovery checkpoints normally");
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("phase4 failure: thrash breaker trips, names dominant consumer, pauses attempts (swarm-c6v4.6)", async () => {
+	writeConfig({
+		threshold: 78,
+		failure: {
+			enabled: true,
+			maxAttempts: 1,
+			maxNoProgressAttempts: 2,
+			cooldownMs: 60_000,
+			cooldownMsByClass: { "provider-error": 60_000 },
+			failClosedOnExhaustion: false,
+		},
+	});
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 }, retry: { enabled: false } });
+	try {
+		const pi = install(makePi());
+		let calls = 0;
+		const h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			streamSimple: () => {
+				calls += 1;
+				throw new Error("summary backend down");
+			},
+		});
+		const entries = () =>
+			makeBoundaryContextEntries([
+				{ id: "e1", role: "user", text: "old prompt " + "a".repeat(20_000) },
+				{ id: "e2", role: "assistant", text: "calling tool", toolCallId: "c1" },
+				{ id: "e3", role: "toolResult", text: "t".repeat(40_000), toolCallId: "c1" },
+				{ id: "e4", role: "user", text: "keep turn " + "b".repeat(4_000) },
+				{ id: "e5", role: "assistant", text: "next call", toolCallId: "c2" },
+				{ id: "e6", role: "toolResult", text: "ok", toolCallId: "c2" },
+			]);
+		assert.equal(await phase4Turn(pi, h.ctx, 1, entries()), undefined);
+		assert.equal(calls, 1);
+		assert.equal(await phase4Turn(pi, h.ctx, 2, entries()), undefined);
+		assert.equal(calls, 2, "the provider-error streak reaches maxNoProgressAttempts and trips");
+		assert.equal(await phase4Turn(pi, h.ctx, 3, entries()), undefined);
+		assert.equal(calls, 2, "no third summary call while the breaker is open");
+		assert.equal(h.statuses.at(-1), "thrash breaker open");
+		assert.match(h.notifies.at(-1)!.text, /Auto-compact paused: thrash breaker open \(provider-error/);
+		assert.match(h.notifies.at(-1)!.text, /dominant consumer toolResult:bash/);
+		assert.match(h.notifies.at(-1)!.text, /Continuing uncompacted/);
+
+		await pi.command("compact-summary").handler("", h.ctx);
+		assert.match(h.notifies.at(-1)!.text, /phase4 reinject off · trigger off · failure ON/);
+		assert.match(h.notifies.at(-1)!.text, /TRIPPED \(provider-error\)/);
+		assert.match(h.notifies.at(-1)!.text, /dominant consumer toolResult:bash/);
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("phase4 reinject: bounded live block appended at compaction; mutated live file wins (swarm-c6v4.6)", async () => {
+	const smallFile = join(agentDir, "small.txt");
+	const bigFile = join(agentDir, "big.txt");
+	writeFileSync(smallFile, "hello small file", "utf8");
+	writeFileSync(bigFile, "BIG-FILE-SECRET " + "y".repeat(5_000), "utf8");
+	writeConfig({
+		threshold: 78,
+		reinject: {
+			enabled: true,
+			standingInstructions: ["STAND-MARKER keep tests deterministic"],
+			beadId: null,
+			perItemCapTokens: 2_000,
+			totalCapTokens: 8_000,
+			fileSizeCapBytes: 1_000,
+			maxRecentFiles: 20,
+			maxSkills: 10,
+			maxNegativeItems: 50,
+		},
+	});
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 }, retry: { enabled: false } });
+	try {
+		const pi = install(makePi());
+		let calls = 0;
+		const h = makeCtx({
+			usage: { tokens: 800_000, contextWindow: 1_000_000 },
+			streamSimple: () => {
+				calls += 1;
+				// The live file store moves after the summary call starts; the
+				// snapshot is gathered afterwards, so the new value must win.
+				writeFileSync(smallFile, "CHANGED-AFTER-PREPARE", "utf8");
+				const stream = createAssistantMessageEventStream();
+				const msg = makeAssistantResponse("Compacted summary");
+				stream.push({ type: "start", partial: msg });
+				stream.push({ type: "done", reason: "stop", message: msg });
+				return stream;
+			},
+		});
+		const entry = (id: string, message: any) => ({
+			sourceEntry: { type: "message", id, parentId: null, message },
+			messages: [message],
+		});
+		const readCall = (callId: string, path: string) => ({
+			...makeAssistantResponse("reading"),
+			content: [
+				{ type: "text", text: "reading" },
+				{ type: "toolCall", id: callId, name: "read", arguments: { path, offset: 0, limit: 10 } },
+			],
+		});
+		const readResult = (callId: string, text: string) => ({
+			role: "toolResult",
+			toolCallId: callId,
+			toolName: "read",
+			content: [{ type: "text", text }],
+			isError: false,
+			timestamp: Date.now(),
+		});
+		const bashCall = {
+			...makeAssistantResponse("calling tool"),
+			content: [
+				{ type: "text", text: "calling tool" },
+				{ type: "toolCall", id: "c9", name: "bash", arguments: {} },
+			],
+		};
+		const contextEntries = [
+			entry("e1", { role: "user", content: "[skill:beads] start\nconsider ruled out: retrying the migration\nold prompt " + "a".repeat(20_000), timestamp: Date.now() }),
+			entry("e2", readCall("c1", smallFile)),
+			entry("e3", readResult("c1", "small output")),
+			entry("e4", readCall("c2", bigFile)),
+			entry("e5", readResult("c2", "big output")),
+			entry("e6", { role: "user", content: "keep turn " + "b".repeat(4_000), timestamp: Date.now() }),
+			entry("e7", bashCall),
+			entry("e8", readResult("c9", "ok")),
+		];
+		const res = await phase4Turn(pi, h.ctx, 1, contextEntries);
+		assert.equal(calls, 1);
+		assert.equal(res.entries[0].type, "compaction");
+		const summary = res.entries[0].summary as string;
+		assert.match(summary, /Live re-injection/, "the bounded block is appended to the checkpoint");
+		assert.match(summary, /STAND-MARKER keep tests deterministic/, "standing instructions ride live config");
+		assert.match(summary, /CHANGED-AFTER-PREPARE/, "live file store re-derived at snapshot time, not summarised");
+		assert.doesNotMatch(summary, /hello small file/, "the pre-summary file content is gone");
+		assert.match(summary, /big\.txt — path-only/, "file above the size cap is path-only");
+		assert.doesNotMatch(summary, /BIG-FILE-SECRET/, "oversized file content never enters the block");
+		assert.match(summary, /already-read/, "negative state: already-read present");
+		assert.match(summary, /already-tried/, "negative state: already-tried present");
+		assert.match(summary, /already-ruled-out/, "negative state: already-ruled-out present");
+		assert.match(summary, /ruled out: retrying the migration/);
+		assert.match(summary, /### skill\nbeads/, "invoked skill re-derived from live messages");
+		const details = res.entries[0].details as any;
+		assert.equal(details.reinject.enabled, true);
+		assert.ok(details.reinject.totalEstimatedTokens <= 8_000, "total cap asserted in details");
+		assert.ok(details.reinject.items.every((item: any) => item.estimatedTokens <= 2_000), "per-item cap asserted in details");
+		assert.ok(
+			details.reinject.items.some((item: any) => item.kind === "recent-file" && item.pathOnly),
+			"path-only recent file recorded in details",
+		);
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("phase4 trigger: absolute cap fires below percentage at ~1M; overhead floor holds small window (swarm-c6v4.6)", async () => {
+	writeConfig({
+		threshold: 78,
+		trigger: { enabled: true, absoluteCapTokens: 200_000, overheadTokens: 10_000, minBodyTokens: 8_000 },
+	});
+	writePiSettings({ compaction: { keepRecentTokens: 1_000 }, retry: { enabled: false } });
+	try {
+		const pi = install(makePi());
+		const underCalls = { count: 0 };
+		const under = makeCtx({
+			usage: { tokens: 150_000, contextWindow: 1_000_000 },
+			streamSimple: phase4Stream("Compacted summary", underCalls),
+		});
+		assert.equal(await phase4Turn(pi, under.ctx, 1), undefined, "below the 200k absolute cap nothing fires");
+		assert.equal(underCalls.count, 0);
+		const overCalls = { count: 0 };
+		const over = makeCtx({
+			usage: { tokens: 250_000, contextWindow: 1_000_000 },
+			streamSimple: phase4Stream("Compacted summary", overCalls),
+		});
+		const overRes = await phase4Turn(pi, over.ctx, 2);
+		assert.equal(overCalls.count, 1, "250k crosses the absolute cap long before 78 percent");
+		assert.equal(overRes.entries[0].type, "compaction");
+
+		// Small window: 40 percent of 50k is 20k, but the overhead floor
+		// (25k fixed + 8k minimum body) raises the trigger to 33k so a
+		// compaction cannot refill inevitably.
+		writeConfig({
+			threshold: 40,
+			trigger: { enabled: true, absoluteCapTokens: 200_000, overheadTokens: 25_000, minBodyTokens: 8_000 },
+		});
+		const pi2 = install(makePi());
+		const smallCalls = { count: 0 };
+		const small = makeCtx({
+			usage: { tokens: 25_000, contextWindow: 50_000 },
+			streamSimple: phase4Stream("Compacted summary", smallCalls),
+		});
+		assert.equal(
+			await phase4Turn(pi2, small.ctx, 1),
+			undefined,
+			"25k is past 40 percent of 50k but below the 33k overhead floor",
+		);
+		assert.equal(smallCalls.count, 0);
+	} finally {
+		writeConfig({ threshold: 78 });
+		rmSync(SETTINGS_FILE, { force: true });
+	}
+});
+
+test("phase4 /compact-summary reports reinject/trigger/failure switches and the breaker (swarm-c6v4.6)", async () => {
+	writeConfig({
+		threshold: 78,
+		reinject: { enabled: true },
+		trigger: { enabled: true },
+		failure: { enabled: true },
+	});
+	try {
+		const pi = install(makePi());
+		const h = makeCtx({ usage: { tokens: 800_000, contextWindow: 1_000_000 } });
+		await pi.command("compact-summary").handler("", h.ctx);
+		assert.match(h.notifies.at(-1)!.text, /phase4 reinject ON · trigger ON · failure ON/);
+		assert.match(h.notifies.at(-1)!.text, /curator breaker attempts 0/);
+	} finally {
+		writeConfig({ threshold: 78 });
+	}
+});
+
