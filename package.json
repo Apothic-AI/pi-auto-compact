@@ -30,7 +30,7 @@
   ],
   "pi": {
     "extensions": [
-      "./extensions/*.ts"
+      "./extensions/auto-compact.ts"
     ]
   },
   "engines": {
