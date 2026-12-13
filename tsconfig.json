@@ -31,6 +31,7 @@
     "test/curator-validity.ts",
     "test/curator-budget.ts",
     "test/curator-checkpoint.ts",
+    "test/summarizer-budget.ts",
     "test/smoke.ts",
     "test/masking.ts",
     "test/masking-boundary.ts",

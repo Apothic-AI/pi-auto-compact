@@ -133,15 +133,32 @@ interface PluginConfig {
  * `modelOverrides` keys are SESSION-model patterns (exact `provider/model`,
  * exact id, or `*` wildcard) resolved exactly like `modelThresholds`, so one
  * lane can summarise with a different model than another.
+ *
+ * `maxTokens` (swarm-4sto8) is the OUTPUT budget of the summary call. Pi's
+ * `compact()` never sets one — `createSummarizationOptions` passes no
+ * `maxTokens`, so the effective ceiling is whatever the provider/pi-ai layer
+ * defaults to when the option is absent, while the summarizer's reasoning
+ * effort (the session's `max` unless `thinking` says otherwise) is charged
+ * against it. With a summarizer configured, the extension therefore pins the
+ * budget explicitly: the summarizer model's OWN `maxTokens`, or a smaller
+ * configured `maxTokens` clamped to that cap (never above it). Resolved the
+ * same way as `model`/`thinking` (exact > wildcard > top-level). Absent
+ * everywhere = the summarizer model's own `maxTokens` — the documented
+ * behaviour of this setting ("capped by that model's maxTokens") made
+ * explicit at the streamSimple boundary instead of assumed. Unconfigured
+ * (no summarizer at all) stays byte-identical to legacy: no budget is set.
  */
 interface SummarizerOverride {
 	model?: string | null;
 	thinking?: SummarizerThinking | null;
+	/** Output budget for the summary call; absent = the summarizer model's own maxTokens. */
+	maxTokens?: number;
 }
 
 interface SummarizerConfig {
 	model?: string | null;
 	thinking?: SummarizerThinking | null;
+	maxTokens?: number;
 	modelOverrides?: Record<string, SummarizerOverride>;
 }
 
@@ -187,6 +204,9 @@ function parseSummarizerOverride(raw: unknown): SummarizerOverride {
 	if (validSummarizerThinking(source.thinking)) {
 		override.thinking = source.thinking;
 	}
+	if (typeof source.maxTokens === "number" && Number.isFinite(source.maxTokens) && source.maxTokens > 0) {
+		override.maxTokens = Math.round(source.maxTokens);
+	}
 	return override;
 }
 
@@ -198,7 +218,7 @@ function parseSummarizerConfig(raw: unknown): SummarizerConfig {
 		for (const [pattern, value] of Object.entries(source.modelOverrides as Record<string, unknown>)) {
 			if (pattern.length === 0) continue;
 			const parsed = parseSummarizerOverride(value);
-			if (parsed.model !== undefined || parsed.thinking !== undefined) {
+			if (parsed.model !== undefined || parsed.thinking !== undefined || parsed.maxTokens !== undefined) {
 				overrides[pattern] = parsed;
 			}
 		}
@@ -225,8 +245,8 @@ function wildcardPatternMatches(pattern: string, value: string): boolean {
  * `provider/model`, then exact id, then the most-specific matching `*`
  * pattern (fewest `*`, longest literal text; ties by config insertion
  * order), then the top-level block's own fields. Returns the merged
- * `{ model, thinking }` — either may be undefined, meaning "session
- * default" for that half.
+ * `{ model, thinking, maxTokens }` — either may be undefined, meaning
+ * "session default" for that half (`maxTokens`: the summarizer model's own).
  */
 function effectiveSummarizer(
 	config: PluginConfig,
@@ -236,6 +256,7 @@ function effectiveSummarizer(
 	const resolved: SummarizerOverride = {};
 	if (summarizer.model !== undefined) resolved.model = summarizer.model;
 	if (summarizer.thinking !== undefined) resolved.thinking = summarizer.thinking;
+	if (summarizer.maxTokens !== undefined) resolved.maxTokens = summarizer.maxTokens;
 	if (!model || !summarizer.modelOverrides) return resolved;
 	const exactKeys = [`${model.provider}/${model.id}`, model.id];
 	for (const key of exactKeys) {
@@ -1359,11 +1380,16 @@ export default function (pi: ExtensionAPI) {
 	 */
 	const resolveSummarizer = (
 		ctx: ExtensionContext,
-	): { model: NonNullable<ExtensionContext["model"]>; thinkingLevel: ExtensionContext["thinkingLevel"] } => {
+	): {
+		model: NonNullable<ExtensionContext["model"]>;
+		thinkingLevel: ExtensionContext["thinkingLevel"];
+		/** Pinned output budget: the summarizer model's own maxTokens, or a smaller configured cap. */
+		maxTokens: number;
+	} => {
 		const sessionModel = ctx.model!;
 		const override = effectiveSummarizer(config, sessionModel);
-		if (override.model === undefined && override.thinking === undefined) {
-			return { model: sessionModel, thinkingLevel: ctx.thinkingLevel };
+		if (override.model === undefined && override.thinking === undefined && override.maxTokens === undefined) {
+			return { model: sessionModel, thinkingLevel: ctx.thinkingLevel, maxTokens: sessionModel.maxTokens };
 		}
 		let model = sessionModel;
 		const configuredModel: string | undefined = override.model ?? undefined;
@@ -1391,8 +1417,29 @@ export default function (pi: ExtensionAPI) {
 		return {
 			model,
 			thinkingLevel: override.thinking ?? ctx.thinkingLevel,
+			// The SUMMARIZER model's own cap by default; a configured budget may
+			// only shrink it, never exceed it (swarm-4sto8).
+			maxTokens: Math.max(1, Math.min(override.maxTokens ?? model.maxTokens, model.maxTokens)),
 		};
 	};
+
+	/**
+	 * Pin the output budget on the options Pi's compact() hands streamSimple.
+	 * Only the configured-summarizer path wraps its streamSimple this way; the
+	 * unconfigured paths pass options through untouched (legacy byte-identical).
+	 * A budget Pi already set smaller is kept — ours is a ceiling, not a floor.
+	 */
+	type StreamSimple = ExtensionContext["modelRegistry"]["streamSimple"];
+	const withSummarizerBudget = (maxTokens: number, stream: StreamSimple): StreamSimple =>
+		(model, context, options) => {
+			const current = (options as { maxTokens?: unknown } | undefined)?.maxTokens;
+			const pinned =
+				typeof current === "number" && Number.isFinite(current) ? Math.min(current, maxTokens) : maxTokens;
+			return stream(model, context, {
+				...options,
+				maxTokens: Math.max(1, pinned),
+			} as Parameters<StreamSimple>[2]);
+		};
 
 	const rememberManaged = (key: string, reserveTokens: number): void => {
 		config.alignedReserveTokens = { ...config.alignedReserveTokens, [key]: reserveTokens };
@@ -1953,7 +2000,9 @@ export default function (pi: ExtensionAPI) {
 			// compact() with the session model/thinking.
 			const summarizerOverride = effectiveSummarizer(config, ctx.model);
 			const summarizerConfigured =
-				summarizerOverride.model !== undefined || summarizerOverride.thinking !== undefined;
+				summarizerOverride.model !== undefined ||
+				summarizerOverride.thinking !== undefined ||
+				summarizerOverride.maxTokens !== undefined;
 			const summarizer = summarizerConfigured ? resolveSummarizer(ctx) : undefined;
 			const result = summarizer
 				? await compact(
@@ -1964,12 +2013,13 @@ export default function (pi: ExtensionAPI) {
 						undefined,
 						signal,
 						summarizer.thinkingLevel,
-						(model, context, options) =>
+						withSummarizerBudget(summarizer.maxTokens, (model, context, options) =>
 							ctx.modelRegistry.streamSimple(
 								model,
 								context,
 								options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
 							),
+						),
 						undefined,
 						readPiRetryPolicy(pi),
 				)
@@ -2049,7 +2099,9 @@ export default function (pi: ExtensionAPI) {
 		if (!preparation || preparation.messagesToSummarize.length === 0) return;
 		const summarizerOverride = effectiveSummarizer(config, ctx.model);
 		const summarizerConfigured =
-			summarizerOverride.model !== undefined || summarizerOverride.thinking !== undefined;
+			summarizerOverride.model !== undefined ||
+			summarizerOverride.thinking !== undefined ||
+			summarizerOverride.maxTokens !== undefined;
 		if (!config.exactness.enabled && !summarizerConfigured) return;
 		try {
 			// swarm-rk68 ⊕ swarm-c6v4.5: a configured summarizer routes through
@@ -2073,12 +2125,13 @@ export default function (pi: ExtensionAPI) {
 						event.customInstructions,
 						event.signal,
 						summarizer.thinkingLevel,
-						(model, context, options) =>
+						withSummarizerBudget(summarizer.maxTokens, (model, context, options) =>
 							ctx.modelRegistry.streamSimple(
 								model,
 								context,
 								options as Parameters<typeof ctx.modelRegistry.streamSimple>[2],
 							),
+						),
 						undefined,
 						readPiRetryPolicy(pi),
 				)
