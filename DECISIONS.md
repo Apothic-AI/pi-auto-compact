@@ -910,3 +910,113 @@ restore `git:github.com/Apothic-AI/pi-auto-compact@v1.4.0-apothic.3` exactly.
 Reverting the commit removes shadow entirely and returns to `d4e20b6`
 behaviour; nothing else depends on these blocks.
 
+---
+
+## swarm-4sto8 (COMPCAP-20261213): the configured summarizer's output budget follows the SUMMARIZER model's own maxTokens
+
+**Problem.** Live (pin `v1.4.0-apothic.3` = 580a58a): `pi-auto-compact.json`
+configures `summarizer.model = muse-code/muse-ember-1.1` with no `thinking`,
+so the summarizer runs at the session's `max` effort. Mid-run compaction
+failed with "generation hit the token cap and the summary is incomplete"
+(Pi's `getSummarizationFailure`, stopReason `length`). The seam: with a
+summarizer configured, this extension routes through Pi's `compact()`
+(both call sites), and Pi's `createSummarizationOptions` never sets
+`maxTokens` — the summary call reached `streamSimple` with NO output budget
+at all, so the effective ceiling was whatever the provider/pi-ai layer
+defaults to when the option is absent, while `max` reasoning was charged
+against it. Hermetic proof at the boundary: the configured call recorded
+`options.maxTokens === undefined`. (The curator's fixed 4096
+`maxSummaryTokens` is NOT on this path — `summariseNow` is only reached when
+no summarizer is configured; and a leader lane's own 03:40:10Z compaction
+succeeded at 126,902 output tokens under the same pin, which is why this is
+a missing-pin defect, not a too-small constant.)
+
+**Change.** `extensions/auto-compact.ts` only. The summarizer override gains
+an optional `maxTokens` (top-level and per-session-model, resolved exactly
+like `model`/`thinking`: exact > wildcard > top-level; invalid values drop
+alone). `resolveSummarizer` now also returns the pinned budget: the
+SUMMARIZER model's OWN `maxTokens` by default, or a configured `maxTokens`
+clamped to that cap (never above it), floored at 1. Both configured
+`compact()` call sites wrap their `streamSimple` with
+`withSummarizerBudget`, which sets `options.maxTokens` (keeping a smaller
+budget Pi already set); no other options are touched, so reasoning,
+cacheRetention and failure classification (`length` still fails loudly, a
+configured failure still cancels) are unchanged. A budget-only override now
+also counts as "configured".
+
+**Why this approach.** The brief's contract — budget follows the summarizer
+model, per-model like `modelThresholds`, never above its cap — with the
+smallest seam that owns it: the extension already resolves the summarizer
+pair, so it is the only layer that can pin the budget per model without
+waiting on Pi core. Rejected: raising the curator's 4096 (not on the
+configured path); lowering summarizer thinking by default (changes effort
+semantics fleet-wide for an opt-in knob's sake — the budget pin makes the
+documented "capped by that model's maxTokens" true at the boundary;
+`thinking` remains the operator's lever); chunked retry (a second mechanism
+for a failure the pin removes; Pi's retry policy still applies).
+
+**Tested against.** New `test/summarizer-budget.ts` (4 arms, fake completion
+enforces a provider-style wall: ceiling = caller `maxTokens` else provider
+default 8192; summary needs 20,000): configured Ember-shaped summarizer
+(own cap 131072) — RED pre-fix (`maxTokens: undefined`, length stop) /
+GREEN post-fix (131072, compaction lands, both the turn_end and
+session_before_compact paths); unconfigured — no `maxTokens` imposed,
+byte-identical legacy (GREEN both sides); per-model override — smaller
+budget honoured, above-cap budget clamped to the summarizer's own cap;
+length stop at a deliberately small budget — still fails loudly /
+cancels, never a partial checkpoint. Full suite: `npm run typecheck` rc=0;
+`npm test` **209 pass / 0 fail** (205 baseline at 580a58a + 4 new arms).
+Red-proof: with `extensions/auto-compact.ts` restored from 580a58a, the new
+file goes 1 pass / 3 fail (the legacy-preservation arm stays green, as it
+must); restored, 4 pass / 0 fail. `git diff --check` clean.
+
+**Not done, and stated as such.** No tag, push, install or live-dir change,
+and no fleet default-on: this is a minimal fix on the live `.3` seam, NOT
+the Phase 5/6 candidate (7dc256e / `.4`, swarm-qgoov: NO fleet default-on,
+NO `.4` live install without an Operator decision). The leader lands this
+commit, tags it (e.g. `v1.4.0-apothic.4` is TAKEN by the qgoov candidate's
+naming — use the next free `.3` successor name), reinstalls the pin, and
+live-verifies a real compaction on a leader lane. Live config needs no edit:
+the absence of `maxTokens` now means the summarizer model's own cap; set
+`summarizer.maxTokens` (or per-model) only to pin a smaller budget.
+
+**If reverted.** The configured summarizer again calls with no output
+budget: the token-cap-incomplete failure returns on any route whose
+provider default is below the summary-plus-reasoning need, and the new
+arms go red with it.
+
+
+---
+
+## swarm-4u3q1 (CURSUCC-20261214): merged .3.1+.4 successor — summarizer budget on the Phase 4-6 line
+
+**Problem.** The live pin `.3.1` (`05d3cff`: summarizer output budget follows
+the SUMMARIZER model's own `maxTokens`, swarm-4sto8) and the Phase 4-6
+candidate `.4` (`7dc256e`) diverge from `27cf35b`; neither is an ancestor of
+the other (measured with `merge-base --is-ancestor` both ways). Pinning `.4`
+alone silently drops the `05d3cff` budget fix.
+
+**Change.** One merge commit on `successor-merged` with parents `7dc256e`
+(first) and `05d3cff` (second). The pin-only delta (`580a58a` entry-point
+naming, `05d3cff` budget) is union-merged onto the `.4` tree:
+`test/summarizer-budget.ts` carried in, `package.json` test script and
+`tsconfig.json` files list unioned, smoke entry-point arm (already present
+byte-identical from `d4e20b6`) kept once, DECISIONS unioned, and the
+`session_before_compact` early-return guard unioned (ft's full feature guard
+kept, pin's `maxTokens` term added). The two `compact()` call sites keep
+ft's `clampStreamOptions` inner wrapper inside the pin's
+`withSummarizerBudget` outer wrapper; the unconfigured paths stay
+byte-identical to legacy on both lines.
+
+**Tested against.** `test/summarizer-budget.ts` RED against pure `7dc256e`
+(1 pass / 3 fail, `maxTokens undefined`), GREEN on this tree; Phase 6 shadow
+arms green; full package suite + typecheck green. Hermetic only (fake
+stream, throwaway agent dirs): no provider calls.
+
+**Not done.** No tag, push, install, or pin change: `.4` stays exactly
+`7dc256e`, `.3.1` stays exactly `05d3cff`. The leader lands/pushes and owns
+any pin/canary decision (Operator P1 gate).
+
+**If reverted.** Pin `.3.1` again for the budget fix and lose Phases 4-6, or
+pin `.4` for Phases 4-6 and lose the budget fix — the two originals are
+untouched, so either revert is a pin string, not a repair.

@@ -38,6 +38,7 @@
     "test/curator-phase4.ts",
     "test/curator-phase5.ts",
     "test/curator-phase6.ts",
+    "test/summarizer-budget.ts",
     "test/smoke.ts",
     "test/masking.ts",
     "test/masking-boundary.ts",
